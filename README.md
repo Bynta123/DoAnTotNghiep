@@ -189,6 +189,6 @@ docker-compose down
 ## 📄 Bản quyền & Tác giả
 
 - **Dự án**: Khóa luận tốt nghiệp chuyên ngành Công Nghệ Thông Tin.
-- **Tác giả**: Huỳnh Tiến Đạt
+- **Tác giả**: Đỗ Tiến Đạt
 - **Repository**: [https://github.com/Bynta123/DoAnTotNghiep](https://github.com/Bynta123/DoAnTotNghiep)
 - © 2026 Hương Quê – Ẩm Thực Miền Tây. Tất cả các quyền được bảo lưu.
