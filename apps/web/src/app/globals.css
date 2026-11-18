@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-primary: #92400e;
+  --color-accent: #d97706;
+  --color-dark: #0d0b08;
+}
+
+body {
+  background-color: #0d0b08;
+  color: #f5f0e8;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Gradient sông nước miền Tây */
+.bg-mekong-gradient {
+  background: linear-gradient(135deg, #0e7490 0%, #15803d 50%, #166534 100%);
+}
+
+/* Font chữ nghệ thuật Cormorant Garamond */
+.font-cormorant {
+  font-family: var(--font-cormorant), 'Georgia', serif;
+}
+
+/* Animation mượt mà */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-fade-up-delay-1 {
+  animation-delay: 0.15s;
+  opacity: 0;
+}
+.animate-fade-up-delay-2 {
+  animation-delay: 0.3s;
+  opacity: 0;
+}
+.animate-fade-up-delay-3 {
+  animation-delay: 0.45s;
+  opacity: 0;
+}
+
+/* Hiệu ứng gạch chân hover */
+.hover-line {
+  position: relative;
+}
+.hover-line::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  width: 0;
+  height: 1px;
+  background: currentColor;
+  transition: width 0.3s ease;
+}
+.hover-line:hover::after {
+  width: 100%;
+}

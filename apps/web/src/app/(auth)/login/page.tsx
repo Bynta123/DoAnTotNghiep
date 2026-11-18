@@ -1,0 +1,108 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import React, { useState } from 'react';
+import { Logo } from '../../../components/logo';
+import { Button } from '../../../components/ui/button';
+import { Card } from '../../../components/ui/card';
+import { useAuth } from '../../../context/auth-context';
+
+export default function LoginPage() {
+  const router = useRouter();
+  const { login } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+
+    try {
+      await login(email, password);
+      router.push('/');
+    } catch (err: any) {
+      setError(err.message || 'Đăng nhập không thành công, vui lòng kiểm tra lại');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Card className="w-full max-w-md bg-surface-card/90 backdrop-blur-xl rounded-3xl p-6 sm:p-8 border border-white/10 shadow-2xl">
+      <div className="text-center mb-6">
+        <Logo size="lg" showSlogan />
+        <p className="text-white/60 text-xs tracking-wider uppercase mt-3">
+          Đăng nhập để đặt món và nhận ưu đãi hội viên
+        </p>
+      </div>
+
+      {error && (
+        <div
+          className="mb-5 p-3.5 bg-red-950/60 border border-red-500/30 text-red-200 text-xs rounded-xl"
+          role="alert"
+        >
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-amber-200/80 mb-1.5">
+            Địa chỉ Email
+          </label>
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="tenban@example.com"
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-white/15 bg-surface-base text-white placeholder-white/30 focus:ring-2 focus:ring-amber-400 focus:border-amber-400 outline-none text-sm transition"
+          />
+        </div>
+
+        <div>
+          <div className="flex justify-between items-center mb-1.5">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-amber-200/80">
+              Mật khẩu
+            </label>
+            <span className="text-xs text-amber-400/70 hover:underline cursor-pointer">
+              Quên mật khẩu?
+            </span>
+          </div>
+          <input
+            type="password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••"
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-white/15 bg-surface-base text-white placeholder-white/30 focus:ring-2 focus:ring-amber-400 focus:border-amber-400 outline-none text-sm transition"
+          />
+        </div>
+
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          loading={loading}
+          className="w-full mt-2"
+        >
+          {loading ? 'Đang xác thực...' : 'Đăng nhập'}
+        </Button>
+      </form>
+
+      <div className="mt-8 text-center text-xs text-white/50 border-t border-white/10 pt-5">
+        Chưa có tài khoản?{' '}
+        <Link
+          href="/register"
+          className="font-semibold text-amber-300 hover:text-amber-200 underline ml-1"
+        >
+          Đăng ký thành viên
+        </Link>
+      </div>
+    </Card>
+  );
+}

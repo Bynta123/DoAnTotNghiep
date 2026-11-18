@@ -1,0 +1,179 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { LoyaltyAccount } from './loyalty-account.entity';
+import { MembershipTier } from './membership-tier.entity';
+import { PointTransaction, PointTransactionType } from './point-transaction.entity';
+import { Order, OrderStatus } from '../orders/order.entity';
+
+/** 1 điểm = 1,000 VND khi đổi (1,000 điểm = 1,000,000 VND giảm giá) */
+const POINT_VALUE_VND = 1_000;
+/** Tỷ lệ tích điểm mặc định: 1 điểm / 10,000 VND */
+const DEFAULT_EARN_RATE = 0.0001;
+
+@Injectable()
+export class LoyaltyService {
+  constructor(
+    private readonly dataSource: DataSource,
+    @InjectRepository(LoyaltyAccount)
+    private readonly accountRepo: Repository<LoyaltyAccount>,
+    @InjectRepository(MembershipTier)
+    private readonly tierRepo: Repository<MembershipTier>,
+    @InjectRepository(PointTransaction)
+    private readonly txRepo: Repository<PointTransaction>,
+    @InjectRepository(Order)
+    private readonly orderRepo: Repository<Order>,
+  ) {}
+
+  // ─── Lấy / tạo tài khoản tích điểm ─────────────────────────────────────────
+  // ─── Lấy / tạo tài khoản tích điểm ─────────────────────────────────────────
+  async getOrCreateAccount(userId: string): Promise<LoyaltyAccount & { points: number }> {
+    let account = await this.accountRepo.findOne({
+      where: { userId },
+      relations: ['tier'],
+    });
+
+    if (!account) {
+      // Tìm tier cơ bản (ví dụ: Đồng)
+      const defaultTier = await this.tierRepo.findOne({
+        where: {},
+        order: { minPoints: 'ASC' },
+      });
+
+      account = await this.accountRepo.save(
+        this.accountRepo.create({
+          userId,
+          pointsBalance: 0,
+          lifetimePoints: 0,
+          tierId: defaultTier?.id,
+        }),
+      );
+      if (defaultTier) {
+        account.tier = defaultTier;
+      }
+    } else if (!account.tier) {
+      // Nếu có account nhưng chưa liên kết tier, gán tier phù hợp theo lifetimePoints
+      const matchedTier = await this.tierRepo
+        .createQueryBuilder('tier')
+        .where('tier.minPoints <= :pts', { pts: account.lifetimePoints || 0 })
+        .orderBy('tier.minPoints', 'DESC')
+        .getOne();
+
+      if (matchedTier) {
+        account.tier = matchedTier;
+        account.tierId = matchedTier.id;
+        await this.accountRepo.update(account.id, { tierId: matchedTier.id });
+      }
+    }
+
+    account.pointsBalance = Number(account.pointsBalance || 0);
+    account.lifetimePoints = Number(account.lifetimePoints || 0);
+
+    return Object.assign(account, { points: account.pointsBalance });
+  }
+
+  async getMyAccount(userId: string) {
+    return this.getOrCreateAccount(userId);
+  }
+
+  async getHistory(userId: string) {
+    const account = await this.getOrCreateAccount(userId);
+    return this.txRepo.find({
+      where: { accountId: account.id },
+      order: { createdAt: 'DESC' },
+      take: 100,
+    });
+  }
+
+  // ─── Cộng điểm sau khi đơn COMPLETED (idempotent) ───────────────────────────
+  async earnFromOrder(orderId: string) {
+    return this.dataSource.transaction(async (manager) => {
+      const orderRepo = manager.getRepository(Order);
+      const accountRepo = manager.getRepository(LoyaltyAccount);
+      const txRepo = manager.getRepository(PointTransaction);
+      const tierRepo = manager.getRepository(MembershipTier);
+
+      const order = await orderRepo.findOne({ where: { id: orderId } });
+      if (!order || order.status !== OrderStatus.COMPLETED) return null;
+
+      // Idempotent: không cộng 2 lần
+      const existing = await txRepo.findOne({
+        where: { orderId, type: PointTransactionType.EARN },
+      });
+      if (existing) return null;
+
+      let account = await accountRepo.findOne({ where: { userId: order.customerId } });
+      if (!account) {
+        account = accountRepo.create({
+          userId: order.customerId,
+          pointsBalance: 0,
+          lifetimePoints: 0,
+        });
+        await accountRepo.save(account);
+      }
+
+      // Tính điểm theo tỷ lệ (tổng sau giảm giá)
+      const tier = account.tierId
+        ? await tierRepo.findOne({ where: { id: account.tierId } })
+        : null;
+      const earnRate = tier ? Number(tier.earnRate) : DEFAULT_EARN_RATE;
+      const pointsEarned = Math.floor(Number(order.total) * earnRate);
+
+      if (pointsEarned <= 0) return null;
+
+      account.pointsBalance += pointsEarned;
+      account.lifetimePoints += pointsEarned;
+      await accountRepo.save(account);
+
+      await txRepo.save(
+        txRepo.create({
+          accountId: account.id,
+          orderId,
+          type: PointTransactionType.EARN,
+          points: pointsEarned,
+        }),
+      );
+
+      // Tự nâng hạng nếu đủ điều kiện
+      await this.upgradeTierIfNeeded(account, tierRepo, accountRepo);
+
+      return { pointsEarned, newBalance: account.pointsBalance };
+    });
+  }
+
+  private async upgradeTierIfNeeded(
+    account: LoyaltyAccount,
+    tierRepo: Repository<MembershipTier>,
+    accountRepo: Repository<LoyaltyAccount>,
+  ) {
+    const tiers = await tierRepo.find({ order: { minPoints: 'DESC' } });
+    const eligible = tiers.find((t) => account.lifetimePoints >= t.minPoints);
+    if (eligible && eligible.id !== account.tierId) {
+      account.tierId = eligible.id;
+      await accountRepo.save(account);
+    }
+  }
+
+  // ─── Admin: Thống kê điểm ────────────────────────────────────────────────────
+  async adminStats() {
+    const totalAccounts = await this.accountRepo.count();
+    const totalPoints = await this.accountRepo
+      .createQueryBuilder('la')
+      .select('SUM(la.pointsBalance)', 'total')
+      .getRawOne();
+
+    return {
+      totalAccounts,
+      totalPointsBalance: Number(totalPoints?.total ?? 0),
+    };
+  }
+
+  // ─── Tiers CRUD (admin) ───────────────────────────────────────────────────────
+  async getTiers() {
+    return this.tierRepo.find({ order: { minPoints: 'ASC' } });
+  }
+}
