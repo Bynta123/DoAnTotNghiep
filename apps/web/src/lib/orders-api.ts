@@ -96,6 +96,7 @@ export async function createOrder(data: {
   addressId?: string;
   tableId?: string;
   promotionCode?: string;
+  pointsToUse?: number;
   note?: string;
 }): Promise<Order> {
   return fetchApi<Order>('/orders', {

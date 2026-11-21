@@ -12,6 +12,7 @@ import { PromotionsService } from '../promotions/promotions.service';
 import { Address } from '../users/entities/address.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { DiningTable } from '../tables/dining-table.entity';
+import { LoyaltyService } from '../loyalty/loyalty.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { QueryAdminOrdersDto } from './dto/query-admin-orders.dto';
 import { OrderItem } from './order-item.entity';
@@ -38,6 +39,7 @@ export class OrdersService {
     private readonly tableRepository: Repository<DiningTable>,
     @InjectRepository(Promotion)
     private readonly promotionRepository: Repository<Promotion>,
+    private readonly loyaltyService: LoyaltyService,
   ) {}
 
   private generateOrderCode(): string {
@@ -99,7 +101,24 @@ export class OrdersService {
     const shippingFee =
       dto.fulfillment === OrderFulfillment.DELIVERY ? 20000 : 0;
 
-    const total = Math.max(0, subtotal - discountAmount + shippingFee);
+    let pointsDiscount = 0;
+    let pointsUsed = 0;
+    if (dto.pointsToUse && dto.pointsToUse > 0) {
+      try {
+        const account = await this.loyaltyService.getMyAccount(userId);
+        const availablePoints = Math.min(Number(account.pointsBalance || 0), dto.pointsToUse);
+        if (availablePoints > 0) {
+          const maxAllowed = Math.max(0, subtotal - discountAmount);
+          const desiredDiscount = availablePoints * 1000;
+          pointsDiscount = Math.min(desiredDiscount, maxAllowed);
+          pointsUsed = Math.ceil(pointsDiscount / 1000);
+        }
+      } catch (err) {
+        console.error('Không thể kiểm tra điểm tích lũy:', err);
+      }
+    }
+
+    const total = Math.max(0, subtotal - discountAmount - pointsDiscount + shippingFee);
 
     const order = await this.dataSource.transaction(async (manager) => {
       const orderRepo = manager.getRepository(Order);
@@ -115,10 +134,10 @@ export class OrdersService {
           status: OrderStatus.PENDING,
           subtotal,
           discountAmount,
-          pointsDiscount: 0,
+          pointsDiscount,
           shippingFee,
           total,
-          pointsUsed: 0,
+          pointsUsed,
           ...(dto.tableId ? { tableId: dto.tableId } : {}),
           ...(promotionId ? { promotionId } : {}),
           ...(deliveryAddress ? { deliveryAddress } : {}),
@@ -127,6 +146,14 @@ export class OrdersService {
           ...(dto.note ? { note: dto.note } : {}),
         }),
       );
+
+      if (pointsUsed > 0) {
+        try {
+          await this.loyaltyService.redeemPoints(userId, pointsUsed, savedOrder.id);
+        } catch (err) {
+          console.error('Lỗi trừ điểm tích lũy khi tạo đơn:', err);
+        }
+      }
 
       for (const line of cartData.items) {
         const name = line.dish?.name ?? line.combo?.name;
@@ -273,6 +300,20 @@ export class OrdersService {
         changedById: actorId,
       }),
     );
+
+    if (newStatus === OrderStatus.COMPLETED) {
+      try {
+        await this.loyaltyService.earnFromOrder(order.id);
+      } catch (err) {
+        console.error('Lỗi cộng điểm tích lũy cho đơn hoàn thành:', err);
+      }
+    } else if (newStatus === OrderStatus.CANCELLED) {
+      try {
+        await this.loyaltyService.refundPointsFromCancelledOrder(order.id);
+      } catch (err) {
+        console.error('Lỗi hoàn điểm tích lũy cho đơn hủy:', err);
+      }
+    }
 
     return this.orderRepository.findOne({
       where: { id: orderId },

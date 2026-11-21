@@ -89,6 +89,72 @@ export class LoyaltyService {
     });
   }
 
+  // ─── Đổi điểm lấy giảm giá ─────────────────────────────────────────────────
+  async redeemPoints(userId: string, points: number, orderId?: string) {
+    if (points <= 0) return { discountVnd: 0, pointsUsed: 0 };
+
+    return this.dataSource.transaction(async (manager) => {
+      const accountRepo = manager.getRepository(LoyaltyAccount);
+      const txRepo = manager.getRepository(PointTransaction);
+
+      const account = await accountRepo.findOne({ where: { userId } });
+      if (!account || Number(account.pointsBalance) < points) {
+        throw new BadRequestException('Số điểm tích lũy không đủ để đổi');
+      }
+
+      account.pointsBalance = Number(account.pointsBalance) - points;
+      await accountRepo.save(account);
+
+      await txRepo.save(
+        txRepo.create({
+          accountId: account.id,
+          orderId,
+          type: PointTransactionType.REDEEM,
+          points: -points,
+        }),
+      );
+
+      const discountVnd = points * POINT_VALUE_VND;
+      return { discountVnd, pointsUsed: points, newBalance: account.pointsBalance };
+    });
+  }
+
+  // ─── Hoàn lại điểm nếu đơn hàng bị hủy ─────────────────────────────────────
+  async refundPointsFromCancelledOrder(orderId: string) {
+    return this.dataSource.transaction(async (manager) => {
+      const orderRepo = manager.getRepository(Order);
+      const accountRepo = manager.getRepository(LoyaltyAccount);
+      const txRepo = manager.getRepository(PointTransaction);
+
+      const order = await orderRepo.findOne({ where: { id: orderId } });
+      if (!order || !order.pointsUsed || Number(order.pointsUsed) <= 0) return null;
+
+      // Idempotent: kiểm tra đã hoàn điểm chưa
+      const existingRefund = await txRepo.findOne({
+        where: { orderId, type: PointTransactionType.ADJUST },
+      });
+      if (existingRefund) return null;
+
+      const account = await accountRepo.findOne({ where: { userId: order.customerId } });
+      if (!account) return null;
+
+      const pointsToRefund = Number(order.pointsUsed);
+      account.pointsBalance = Number(account.pointsBalance) + pointsToRefund;
+      await accountRepo.save(account);
+
+      await txRepo.save(
+        txRepo.create({
+          accountId: account.id,
+          orderId,
+          type: PointTransactionType.ADJUST,
+          points: pointsToRefund,
+        }),
+      );
+
+      return { refundedPoints: pointsToRefund, newBalance: account.pointsBalance };
+    });
+  }
+
   // ─── Cộng điểm sau khi đơn COMPLETED (idempotent) ───────────────────────────
   async earnFromOrder(orderId: string) {
     return this.dataSource.transaction(async (manager) => {

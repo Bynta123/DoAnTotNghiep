@@ -8,6 +8,7 @@ import { DataSource, Repository } from 'typeorm';
 import { Order, OrderStatus } from '../orders/order.entity';
 import { Payment, PaymentMethod, PaymentStatus } from './payment.entity';
 import { Invoice } from './invoice.entity';
+import { LoyaltyService } from '../loyalty/loyalty.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 
 @Injectable()
@@ -20,6 +21,7 @@ export class PaymentsService {
     private readonly invoiceRepo: Repository<Invoice>,
     @InjectRepository(Order)
     private readonly orderRepo: Repository<Order>,
+    private readonly loyaltyService: LoyaltyService,
   ) {}
 
   /**
@@ -103,6 +105,13 @@ export class PaymentsService {
             invoiceNo,
           }),
         );
+      }
+
+      // Tự động tích điểm cho khách (idempotent)
+      try {
+        await this.loyaltyService.earnFromOrder(order.id);
+      } catch (err) {
+        console.error('Lỗi tích điểm khi xác nhận thanh toán:', err);
       }
 
       return paymentRepo.findOne({

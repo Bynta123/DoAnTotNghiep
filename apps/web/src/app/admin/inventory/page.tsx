@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../../context/auth-context';
 import { fetchApi } from '../../../lib/api-client';
-import { formatVnd } from '../../../lib/format';
 import { useToast } from '../../../components/ui/toast';
+import { ConfirmDialog } from '../../../components/ui/confirm-dialog';
 
 interface Ingredient {
   id: string;
@@ -45,6 +45,8 @@ const MOVEMENT_TYPE_COLOR: Record<string, string> = {
   WASTE: 'text-red-500',
 };
 
+const UNITS = ['kg', 'g', 'lít', 'ml', 'quả', 'cái', 'bó', 'túi', 'hộp', 'chai'];
+
 export default function AdminInventoryPage() {
   const { user, isLoading } = useAuth();
   const toast = useToast();
@@ -68,6 +70,17 @@ export default function AdminInventoryPage() {
   const [newUnit, setNewUnit] = useState('kg');
   const [newMin, setNewMin] = useState('');
   const [createLoading, setCreateLoading] = useState(false);
+
+  // Edit modal
+  const [editModal, setEditModal] = useState<Ingredient | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editUnit, setEditUnit] = useState('kg');
+  const [editMin, setEditMin] = useState('');
+  const [editLoading, setEditLoading] = useState(false);
+
+  // Delete confirm
+  const [deleteTarget, setDeleteTarget] = useState<Ingredient | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   const getStock = (ing: Ingredient) => Number(ing.stockQty ?? ing.stockQuantity ?? 0);
   const getThreshold = (ing: Ingredient) => Number(ing.lowStockThreshold ?? ing.minimumStock ?? 0);
@@ -128,6 +141,7 @@ export default function AdminInventoryPage() {
         method: 'POST',
         body: JSON.stringify({ qty: Number(importQty), note: importNote || undefined }),
       });
+      toast.success(`Đã nhập ${importQty} ${importModal.unit} ${importModal.name}`);
       setImportModal(null);
       setImportQty('');
       setImportNote('');
@@ -152,6 +166,7 @@ export default function AdminInventoryPage() {
           lowStockThreshold: Number(newMin) || 0,
         }),
       });
+      toast.success(`Đã thêm nguyên liệu "${newName.trim()}"`);
       setShowCreate(false);
       setNewName('');
       setNewUnit('kg');
@@ -161,6 +176,50 @@ export default function AdminInventoryPage() {
       toast.error(err instanceof Error ? err.message : 'Lỗi tạo nguyên liệu');
     } finally {
       setCreateLoading(false);
+    }
+  };
+
+  const openEdit = (ing: Ingredient) => {
+    setEditModal(ing);
+    setEditName(ing.name);
+    setEditUnit(ing.unit);
+    setEditMin(String(getThreshold(ing) || ''));
+  };
+
+  const handleEdit = async () => {
+    if (!editModal || !editName.trim()) return;
+    setEditLoading(true);
+    try {
+      await fetchApi(`/admin/ingredients/${editModal.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editName.trim(),
+          unit: editUnit,
+          lowStockThreshold: Number(editMin) || 0,
+        }),
+      });
+      toast.success('Đã cập nhật nguyên liệu');
+      setEditModal(null);
+      await loadIngredients();
+    } catch (err: any) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi cập nhật');
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteLoading(true);
+    try {
+      await fetchApi(`/admin/ingredients/${deleteTarget.id}`, { method: 'DELETE' });
+      toast.success(`Đã xóa nguyên liệu "${deleteTarget.name}"`);
+      setDeleteTarget(null);
+      await loadIngredients();
+    } catch (err: any) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi xóa nguyên liệu');
+    } finally {
+      setDeleteLoading(false);
     }
   };
 
@@ -257,7 +316,7 @@ export default function AdminInventoryPage() {
                   <th className="text-right px-4 py-3 font-semibold text-gray-600">Tồn kho</th>
                   <th className="text-right px-4 py-3 font-semibold text-gray-600">Ngưỡng cảnh báo</th>
                   <th className="text-center px-4 py-3 font-semibold text-gray-600">Trạng thái</th>
-                  <th className="px-4 py-3"></th>
+                  <th className="px-4 py-3 text-right font-semibold text-gray-600">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -292,13 +351,29 @@ export default function AdminInventoryPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setImportModal(ing)}
-                          className="px-3 py-1.5 bg-river-600 hover:bg-river-700 text-white text-xs font-semibold rounded-lg transition"
-                        >
-                          + Nhập kho
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setImportModal(ing)}
+                            className="px-2.5 py-1.5 bg-river-600 hover:bg-river-700 text-white text-xs font-semibold rounded-lg transition"
+                          >
+                            + Nhập kho
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(ing)}
+                            className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg transition"
+                          >
+                            ✏️ Sửa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(ing)}
+                            className="px-2.5 py-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-semibold rounded-lg transition"
+                          >
+                            🗑️ Xóa
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -454,9 +529,7 @@ export default function AdminInventoryPage() {
                     onChange={(e) => setNewUnit(e.target.value)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-river-400 outline-none"
                   >
-                    {['kg', 'g', 'lít', 'ml', 'quả', 'cái', 'bó', 'túi', 'hộp', 'chai'].map(
-                      (u) => <option key={u} value={u}>{u}</option>,
-                    )}
+                    {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                   </select>
                 </div>
                 <div>
@@ -494,6 +567,87 @@ export default function AdminInventoryPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Sửa nguyên liệu */}
+      {editModal && (
+        <div
+          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+          onClick={() => setEditModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-bold text-river-900 text-lg mb-4">✏️ Sửa nguyên liệu</h3>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Tên nguyên liệu *</label>
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-river-400 outline-none"
+                  autoFocus
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">Đơn vị</label>
+                  <select
+                    value={editUnit}
+                    onChange={(e) => setEditUnit(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-river-400 outline-none"
+                  >
+                    {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">
+                    Ngưỡng cảnh báo
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editMin}
+                    onChange={(e) => setEditMin(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-river-400 outline-none"
+                    placeholder="VD: 5"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-2 mt-5">
+              <button
+                type="button"
+                onClick={() => setEditModal(null)}
+                className="flex-1 py-2 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleEdit}
+                disabled={editLoading || !editName.trim()}
+                className="flex-1 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold transition disabled:opacity-50"
+              >
+                {editLoading ? 'Đang lưu...' : 'Lưu thay đổi'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm xóa */}
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        title="Xóa nguyên liệu"
+        message={`Bạn có chắc muốn xóa nguyên liệu "${deleteTarget?.name}"? Hành động này không thể hoàn tác.`}
+        confirmText="Xóa"
+        variant="danger"
+        loading={deleteLoading}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

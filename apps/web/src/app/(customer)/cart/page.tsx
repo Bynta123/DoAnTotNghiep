@@ -28,12 +28,23 @@ interface DiningTable {
   capacity: number;
 }
 
+interface LoyaltyInfo {
+  pointsBalance: number;
+  points?: number;
+  tier?: {
+    name: string;
+    discountPercent: number;
+  } | null;
+}
+
 export default function CartPage() {
   const router = useRouter();
   const { user, isLoading } = useAuth();
   const [cart, setCart] = useState<CartResponse | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [tables, setTables] = useState<DiningTable[]>([]);
+  const [loyalty, setLoyalty] = useState<LoyaltyInfo | null>(null);
+  const [usePoints, setUsePoints] = useState(false);
   const [fulfillment, setFulfillment] = useState<OrderFulfillment>('PICKUP');
   const [addressId, setAddressId] = useState('');
   const [tableId, setTableId] = useState('');
@@ -56,16 +67,18 @@ export default function CartPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [c, addr, tbl] = await Promise.all([
+      const [c, addr, tbl, loy] = await Promise.all([
         fetchCart(),
         fetchApi<Address[]>('/users/me/addresses'),
         fetchApi<DiningTable[]>('/tables'),
+        fetchApi<LoyaltyInfo>('/loyalty/me').catch(() => null),
       ]);
       setCart(c);
       setQuantityDrafts(Object.fromEntries(c.items.map((item) => [item.id, String(item.quantity)])));
       setItemNoteDrafts(Object.fromEntries(c.items.map((item) => [item.id, item.note ?? ''])));
       setAddresses(addr);
       setTables(tbl);
+      setLoyalty(loy);
       const def = addr.find((a) => a.isDefault) ?? addr[0];
       if (def) setAddressId(def.id);
       if (tbl[0]) setTableId(tbl[0].id);
@@ -80,8 +93,11 @@ export default function CartPage() {
     if (user) load();
   }, [user]);
 
+  const userPoints = Number(loyalty?.pointsBalance ?? loyalty?.points ?? 0);
+  const maxRedeemablePoints = Math.min(userPoints, Math.floor((cart?.subtotal ?? 0) / 1000));
+  const pointsDiscount = usePoints && maxRedeemablePoints > 0 ? maxRedeemablePoints * 1000 : 0;
   const shippingFee = fulfillment === 'DELIVERY' ? 20000 : 0;
-  const total = (cart?.subtotal ?? 0) + shippingFee;
+  const total = Math.max(0, (cart?.subtotal ?? 0) - pointsDiscount + shippingFee);
 
   const handleQty = async (id: string, quantity: number) => {
     const safeQuantity = Math.max(1, Math.min(99, Math.trunc(quantity)));
@@ -123,6 +139,7 @@ export default function CartPage() {
         addressId: fulfillment === 'DELIVERY' ? addressId : undefined,
         tableId: fulfillment === 'DINE_IN' ? tableId : undefined,
         promotionCode: promotionCode.trim() || undefined,
+        pointsToUse: usePoints && maxRedeemablePoints > 0 ? maxRedeemablePoints : undefined,
         note: note.trim() || undefined,
       });
       await createPayment({ orderId: order.id, method: paymentMethod });
@@ -324,6 +341,32 @@ export default function CartPage() {
                 />
               </label>
 
+              {/* Tích điểm hội viên */}
+              {userPoints > 0 && (
+                <div className="border border-amber-500/30 bg-amber-500/10 rounded-2xl p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold text-amber-300 flex items-center gap-1.5">
+                      <span>🎖️</span> Điểm tích lũy Hương Quê
+                    </span>
+                    <span className="text-xs text-amber-200/80 bg-black/20 px-2.5 py-1 rounded-full border border-amber-500/20 font-mono">
+                      Khả dụng: {userPoints.toLocaleString('vi-VN')} điểm
+                    </span>
+                  </div>
+                  <label className="flex items-center gap-2.5 cursor-pointer pt-1 text-sm text-white/90">
+                    <input
+                      type="checkbox"
+                      checked={usePoints}
+                      onChange={(e) => setUsePoints(e.target.checked)}
+                      className="w-4 h-4 rounded accent-amber-400 cursor-pointer"
+                    />
+                    <span>
+                      Dùng <strong className="text-amber-300">{maxRedeemablePoints.toLocaleString('vi-VN')} điểm</strong> để giảm ngay{' '}
+                      <strong className="text-emerald-400">{formatVnd(maxRedeemablePoints * 1000)}</strong>
+                    </span>
+                  </label>
+                </div>
+              )}
+
               <fieldset className="space-y-3 border-t border-white/10 pt-5">
                 <legend className="px-1 font-serif font-semibold text-lg text-amber-100">
                   Chọn phương thức thanh toán
@@ -363,6 +406,12 @@ export default function CartPage() {
                   <span>Tạm tính tiền món</span>
                   <span className="font-semibold text-white">{formatVnd(cart.subtotal)}</span>
                 </p>
+                {pointsDiscount > 0 && (
+                  <p className="flex justify-between text-emerald-400 font-medium">
+                    <span>🎖️ Giảm từ điểm tích lũy</span>
+                    <span>-{formatVnd(pointsDiscount)}</span>
+                  </p>
+                )}
                 {shippingFee > 0 && (
                   <p className="flex justify-between text-white/60">
                     <span>Phí giao hàng (5km)</span>

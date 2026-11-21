@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CartModule } from '../cart/cart.module';
+import { LoyaltyModule } from '../loyalty/loyalty.module';
 import { Promotion } from '../promotions/entities/promotion.entity';
 import { PromotionsModule } from '../promotions/promotions.module';
 import { Address } from '../users/entities/address.entity';
@@ -23,6 +24,7 @@ import { OrdersService } from './orders.service';
     ]),
     CartModule,
     PromotionsModule,
+    LoyaltyModule,
   ],
   controllers: [OrdersController, AdminOrdersController],
   providers: [OrdersService],

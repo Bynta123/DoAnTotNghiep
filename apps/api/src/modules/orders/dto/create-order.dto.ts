@@ -1,9 +1,11 @@
 import {
   IsEnum,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { OrderFulfillment } from '../order.enums';
 
@@ -23,6 +25,11 @@ export class CreateOrderDto {
   @IsString()
   @MaxLength(50)
   promotionCode?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  pointsToUse?: number;
 
   @IsOptional()
   @IsString()
