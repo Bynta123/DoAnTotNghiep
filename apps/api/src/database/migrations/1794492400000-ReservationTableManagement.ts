@@ -4,11 +4,11 @@ export class ReservationTableManagement1794492400000 implements MigrationInterfa
   name = 'ReservationTableManagement1794492400000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`ALTER TABLE "dining_tables" ADD "area" character(1) NOT NULL DEFAULT 'A'`);
-    await queryRunner.query(`ALTER TABLE "dining_tables" ADD "is_active" boolean NOT NULL DEFAULT true`);
-    await queryRunner.query(`ALTER TABLE "reservations" ADD "table_ids" uuid array NOT NULL DEFAULT '{}'`);
-    await queryRunner.query(`ALTER TABLE "reservations" ADD "checked_in_at" TIMESTAMP WITH TIME ZONE`);
-    await queryRunner.query(`UPDATE "reservations" SET "table_ids" = ARRAY["table_id"] WHERE "table_id" IS NOT NULL`);
+    await queryRunner.query(`ALTER TABLE "dining_tables" ADD COLUMN IF NOT EXISTS "area" character(1) NOT NULL DEFAULT 'A'`);
+    await queryRunner.query(`ALTER TABLE "dining_tables" ADD COLUMN IF NOT EXISTS "is_active" boolean NOT NULL DEFAULT true`);
+    await queryRunner.query(`ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "table_ids" uuid array NOT NULL DEFAULT '{}'`);
+    await queryRunner.query(`ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "checked_in_at" TIMESTAMP WITH TIME ZONE`);
+    await queryRunner.query(`UPDATE "reservations" SET "table_ids" = ARRAY["table_id"] WHERE "table_id" IS NOT NULL AND ("table_ids" IS NULL OR "table_ids" = '{}')`);
     await queryRunner.query(`ALTER TYPE "reservation_status_enum" ADD VALUE IF NOT EXISTS 'SEATED'`);
     await queryRunner.query(`ALTER TYPE "reservation_status_enum" ADD VALUE IF NOT EXISTS 'NO_SHOW'`);
   }

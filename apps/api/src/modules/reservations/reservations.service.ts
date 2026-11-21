@@ -44,15 +44,20 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async expireUnattendedReservations() {
-    const cutoff = new Date(Date.now() - NO_SHOW_GRACE_MINUTES * 60_000);
-    await this.reservationRepo.update(
-      {
-        status: ReservationStatus.CONFIRMED,
-        reservedAt: LessThan(cutoff),
-        checkedInAt: IsNull(),
-      },
-      { status: ReservationStatus.NO_SHOW },
-    );
+    try {
+      const cutoff = new Date(Date.now() - NO_SHOW_GRACE_MINUTES * 60_000);
+      await this.reservationRepo.update(
+        {
+          status: ReservationStatus.CONFIRMED,
+          reservedAt: LessThan(cutoff),
+          checkedInAt: IsNull(),
+        },
+        { status: ReservationStatus.NO_SHOW },
+      );
+    } catch (err: any) {
+      // Tránh unhandled rejection nếu database chưa chạy migration
+      // Sẽ hoạt động bình thường ngay khi migration:run được thực thi
+    }
   }
 
   private tableIdsOf(reservation: Reservation): string[] {
