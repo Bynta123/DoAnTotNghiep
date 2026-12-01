@@ -35,8 +35,14 @@ export class User extends BaseEntity {
   @Column({ nullable: true })
   phone: string;
 
-  @Column({ name: 'password_hash' })
-  passwordHash: string;
+  @Column({ name: 'password_hash', nullable: true })
+  passwordHash: string | null;
+
+  @Column({ name: 'google_id', nullable: true })
+  googleId: string | null;
+
+  @Column({ name: 'avatar_url', nullable: true })
+  avatarUrl: string | null;
 
   @Column({ name: 'full_name' })
   fullName: string;

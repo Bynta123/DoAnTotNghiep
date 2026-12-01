@@ -1,9 +1,9 @@
-function apiBaseUrl(): string {
+export function getApiBaseUrl(): string {
   const raw = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
   return raw.endsWith('/api') ? raw : `${raw.replace(/\/$/, '')}/api`;
 }
 
-const API_BASE_URL = apiBaseUrl();
+const API_BASE_URL = getApiBaseUrl();
 
 export interface ApiResponse<T = any> {
   data?: T;

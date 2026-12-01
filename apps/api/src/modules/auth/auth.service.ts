@@ -19,6 +19,7 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
+import type { GoogleProfilePayload } from './strategies/google.strategy';
 
 @Injectable()
 export class AuthService {
@@ -123,6 +124,12 @@ export class AuthService {
       throw new UnauthorizedException('Tài khoản của bạn đã bị khóa');
     }
 
+    if (!user.passwordHash) {
+      throw new UnauthorizedException(
+        'Tài khoản này đăng ký bằng Google. Vui lòng chọn "Tiếp tục với Google" hoặc đặt lại mật khẩu.',
+      );
+    }
+
     const isMatch = await argon2.verify(user.passwordHash, dto.password);
     if (!isMatch) {
       throw new UnauthorizedException('Email/Số điện thoại hoặc mật khẩu không chính xác');
@@ -200,6 +207,12 @@ export class AuthService {
 
     if (!user) {
       throw new NotFoundException('Người dùng không tồn tại');
+    }
+
+    if (!user.passwordHash) {
+      throw new BadRequestException(
+        'Tài khoản Google chưa có mật khẩu. Vui lòng dùng tính năng Quên mật khẩu để tạo mật khẩu mới.',
+      );
     }
 
     const isMatch = await argon2.verify(user.passwordHash, dto.oldPassword);
@@ -295,6 +308,71 @@ export class AuthService {
     });
 
     return { message: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập với mật khẩu mới' };
+  }
+
+  // --- Google OAuth 2.0 ---
+
+  getFrontendUrl(): string {
+    const raw =
+      this.configService.get<string>('FRONTEND_URL') ||
+      this.configService.get<string>('CORS_ORIGIN') ||
+      'http://localhost:3000';
+    return raw.split(',')[0].trim().replace(/\/$/, '');
+  }
+
+  /**
+   * Đăng nhập hoặc tự động tạo / liên kết tài khoản bằng Google OAuth
+   */
+  async loginWithGoogle(profile: GoogleProfilePayload) {
+    const normalizedEmail = profile.email.toLowerCase().trim();
+
+    let user = await this.userRepository
+      .createQueryBuilder('user')
+      .where('user.googleId = :googleId', { googleId: profile.googleId })
+      .orWhere('LOWER(user.email) = :email', { email: normalizedEmail })
+      .getOne();
+
+    if (user) {
+      if (!user.isActive) {
+        throw new UnauthorizedException('ACCOUNT_LOCKED');
+      }
+
+      // Liên kết tài khoản hiện có với googleId & cập nhật avatar nếu chưa có
+      let needSave = false;
+      if (!user.googleId) {
+        user.googleId = profile.googleId;
+        needSave = true;
+      }
+      if (profile.avatarUrl && !user.avatarUrl) {
+        user.avatarUrl = profile.avatarUrl;
+        needSave = true;
+      }
+      if (needSave) {
+        user = await this.userRepository.save(user);
+      }
+    } else {
+      user = await this.userRepository.save(
+        this.userRepository.create({
+          email: normalizedEmail,
+          fullName: profile.fullName.slice(0, 100),
+          googleId: profile.googleId,
+          avatarUrl: profile.avatarUrl,
+          passwordHash: null,
+          phone: null,
+          role: UserRole.CUSTOMER,
+          isActive: true,
+        }),
+      );
+    }
+
+    const tokens = await this.generateTokens(user);
+    await this.updateRefreshTokenHash(user.id, tokens.refreshToken);
+
+    const { passwordHash: _, refreshTokenHash: __, ...userProfile } = user as any;
+    return {
+      user: userProfile,
+      tokens,
+    };
   }
 
   // --- Helper Methods ---
