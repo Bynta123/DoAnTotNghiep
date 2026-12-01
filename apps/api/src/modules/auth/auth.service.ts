@@ -68,20 +68,55 @@ export class AuthService {
   }
 
   /**
-   * Đăng nhập người dùng bằng email và mật khẩu
+   * Chuẩn hóa các biến thể số điện thoại Việt Nam (0xxx / +84xxx / 84xxx)
+   */
+  private getPhoneVariants(raw: string): string[] {
+    const cleaned = raw.replace(/[\s\-().]/g, '');
+    const variants = new Set<string>([cleaned]);
+    if (cleaned.startsWith('+84') && cleaned.length >= 11) {
+      const local = '0' + cleaned.slice(3);
+      variants.add(local);
+      variants.add('84' + cleaned.slice(3));
+    } else if (cleaned.startsWith('84') && cleaned.length >= 10) {
+      const local = '0' + cleaned.slice(2);
+      variants.add(local);
+      variants.add('+' + cleaned);
+    } else if (cleaned.startsWith('0') && cleaned.length >= 9) {
+      variants.add('+84' + cleaned.slice(1));
+      variants.add('84' + cleaned.slice(1));
+    }
+    return Array.from(variants);
+  }
+
+  /**
+   * Tìm người dùng bằng Email hoặc Số điện thoại
+   */
+  private async findUserByIdentifier(identifier: string, includeSecretFields = false) {
+    const trimmed = identifier.trim();
+    const qb = this.userRepository.createQueryBuilder('user');
+
+    if (includeSecretFields) {
+      qb.addSelect('user.passwordHash');
+    }
+
+    if (trimmed.includes('@')) {
+      qb.where('LOWER(user.email) = :email', { email: trimmed.toLowerCase() });
+    } else {
+      const phoneVariants = this.getPhoneVariants(trimmed);
+      qb.where('user.phone IN (:...phones)', { phones: phoneVariants });
+    }
+
+    return qb.getOne();
+  }
+
+  /**
+   * Đăng nhập người dùng bằng Email hoặc Số điện thoại + mật khẩu
    */
   async login(dto: LoginDto) {
-    const email = dto.email.toLowerCase().trim();
-
-    // Do passwordHash có select: false nên cần addSelect rõ ràng
-    const user = await this.userRepository
-      .createQueryBuilder('user')
-      .addSelect('user.passwordHash')
-      .where('user.email = :email', { email })
-      .getOne();
+    const user = await this.findUserByIdentifier(dto.email, true);
 
     if (!user) {
-      throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
+      throw new UnauthorizedException('Email/Số điện thoại hoặc mật khẩu không chính xác');
     }
 
     if (!user.isActive) {
@@ -90,7 +125,7 @@ export class AuthService {
 
     const isMatch = await argon2.verify(user.passwordHash, dto.password);
     if (!isMatch) {
-      throw new UnauthorizedException('Email hoặc mật khẩu không chính xác');
+      throw new UnauthorizedException('Email/Số điện thoại hoặc mật khẩu không chính xác');
     }
 
     const tokens = await this.generateTokens(user);
@@ -182,52 +217,73 @@ export class AuthService {
   }
 
   /**
-   * Quên mật khẩu: sinh reset token có hạn 1 giờ
+   * Quên mật khẩu: hỗ trợ Email hoặc Số điện thoại, sinh mã xác thực 6 chữ số (hạn 15 phút)
    */
   async forgotPassword(dto: ForgotPasswordDto) {
-    const email = dto.email.toLowerCase().trim();
-    const user = await this.userRepository.findOne({ where: { email } });
+    const user = await this.findUserByIdentifier(dto.email, false);
 
     if (!user) {
-      // Vì lý do bảo mật, không tiết lộ email có tồn tại hay không
-      return {
-        message: 'Nếu email tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu đã được gửi',
-      };
+      throw new NotFoundException(
+        'Không tìm thấy tài khoản khớp với email hoặc số điện thoại này',
+      );
     }
 
-    // Sinh token ngẫu nhiên an toàn 32 bytes hex
-    const resetToken = crypto.randomBytes(32).toString('hex');
-    const expires = new Date(Date.now() + 60 * 60 * 1000); // 1 giờ
+    if (!user.isActive) {
+      throw new BadRequestException('Tài khoản đang bị tạm khóa, vui lòng liên hệ quản trị viên');
+    }
+
+    // Sinh mã xác thực 6 chữ số dễ nhập cho khách hàng
+    const resetCode = String(crypto.randomInt(100000, 1000000));
+    const expires = new Date(Date.now() + 15 * 60 * 1000); // 15 phút
 
     await this.userRepository.update(user.id, {
-      resetPasswordToken: resetToken,
+      resetPasswordToken: resetCode,
       resetPasswordExpires: expires,
     });
 
-    // Lưu ý: Hiện tại chưa có dịch vụ gửi email thật, trả kèm token để tiện test và phát triển
+    const maskedEmail = user.email.replace(/(^.).+(@.*$)/, '$1***$2');
+    const maskedPhone = user.phone
+      ? user.phone.replace(/(\d{3})\d+(\d{3})/, '$1****$2')
+      : null;
+
+    // Hiện chưa tích hợp SMTP/SMS thực tế nên trả kèm mã xác thực để khách test trực tiếp
     return {
-      message: 'Yêu cầu đặt lại mật khẩu đã được tạo',
-      resetToken, // Hỗ trợ test dev/demo
+      message: 'Mã xác thực đặt lại mật khẩu đã được tạo (hiệu lực 15 phút)',
+      resetToken: resetCode,
+      maskedTarget: dto.email.includes('@') ? maskedEmail : maskedPhone || maskedEmail,
+      expiresInMinutes: 15,
     };
   }
 
   /**
-   * Đặt lại mật khẩu với token đã nhận
+   * Đặt lại mật khẩu bằng mã xác thực
    */
   async resetPassword(dto: ResetPasswordDto) {
-    const user = await this.userRepository
+    const qb = this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.resetPasswordToken')
       .addSelect('user.resetPasswordExpires')
-      .where('user.resetPasswordToken = :token', { token: dto.token })
-      .getOne();
+      .where('user.resetPasswordToken = :token', { token: dto.token.trim() });
+
+    if (dto.email?.trim()) {
+      const trimmed = dto.email.trim();
+      if (trimmed.includes('@')) {
+        qb.andWhere('LOWER(user.email) = :email', { email: trimmed.toLowerCase() });
+      } else {
+        qb.andWhere('user.phone IN (:...phones)', {
+          phones: this.getPhoneVariants(trimmed),
+        });
+      }
+    }
+
+    const user = await qb.getOne();
 
     if (!user || !user.resetPasswordExpires) {
-      throw new BadRequestException('Token đặt lại mật khẩu không hợp lệ');
+      throw new BadRequestException('Mã xác thực đặt lại mật khẩu không đúng');
     }
 
     if (new Date() > user.resetPasswordExpires) {
-      throw new BadRequestException('Token đặt lại mật khẩu đã hết hạn');
+      throw new BadRequestException('Mã xác thực đã hết hạn, vui lòng yêu cầu mã mới');
     }
 
     const newHash = await argon2.hash(dto.newPassword);

@@ -135,13 +135,6 @@ export function SiteHeader({ variant = 'solid' }: SiteHeaderProps) {
               >
                 Đơn hàng
               </Link>
-              <Link
-                href="/loyalty"
-                className={navLinkClass('/loyalty')}
-                aria-current={isActive('/loyalty') ? 'page' : undefined}
-              >
-                🎖️ Tích điểm
-              </Link>
             </>
           )}
 
@@ -221,13 +214,22 @@ export function SiteHeader({ variant = 'solid' }: SiteHeaderProps) {
                   </Link>
 
                   {(user.role === 'CUSTOMER' || user.role === 'ADMIN') && (
-                    <Link
-                      href="/orders"
-                      onClick={() => setUserDropdownOpen(false)}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-white/80 hover:text-white hover:bg-white/5 transition"
-                    >
-                      📦 Đơn hàng của tôi
-                    </Link>
+                    <>
+                      <Link
+                        href="/orders"
+                        onClick={() => setUserDropdownOpen(false)}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-white/80 hover:text-white hover:bg-white/5 transition"
+                      >
+                        📦 Đơn hàng của tôi
+                      </Link>
+                      <Link
+                        href="/loyalty"
+                        onClick={() => setUserDropdownOpen(false)}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-amber-200 hover:text-amber-100 hover:bg-amber-500/10 transition"
+                      >
+                        🎖️ Điểm tích lũy
+                      </Link>
+                    </>
                   )}
 
                   {user.role === 'ADMIN' && (
