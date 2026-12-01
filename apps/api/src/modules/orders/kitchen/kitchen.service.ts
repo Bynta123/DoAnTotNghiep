@@ -17,19 +17,36 @@ export class KitchenService {
     private readonly orderRepo: Repository<Order>,
   ) {}
 
+  private sortKitchenOrders(orders: Order[]): Order[] {
+    return [...orders].sort((a, b) => {
+      const aHasUnack = (a.kitchenRequests || []).some(
+        (r) => r.direction === 'CASHIER_TO_KITCHEN' && !r.acknowledged,
+      );
+      const bHasUnack = (b.kitchenRequests || []).some(
+        (r) => r.direction === 'CASHIER_TO_KITCHEN' && !r.acknowledged,
+      );
+      if (aHasUnack !== bHasUnack) return aHasUnack ? -1 : 1;
+      if (Boolean(a.isPriority) !== Boolean(b.isPriority)) {
+        return a.isPriority ? -1 : 1;
+      }
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    });
+  }
+
   /**
    * Lấy danh sách đơn đang xử lý tại bếp
    * Gồm các đơn CONFIRMED hoặc PREPARING (chưa READY/COMPLETED/CANCELLED)
    */
   async getActiveOrders() {
-    return this.orderRepo.find({
+    const orders = await this.orderRepo.find({
       where: [
         { status: OrderStatus.CONFIRMED },
         { status: OrderStatus.PREPARING },
       ],
-      relations: ['items', 'items.dish', 'items.combo', 'customer'],
-      order: { createdAt: 'ASC' },
+      relations: ['items', 'items.dish', 'items.combo', 'customer', 'table'],
+      order: { isPriority: 'DESC', createdAt: 'ASC' },
     });
+    return this.sortKitchenOrders(orders);
   }
 
   /**
@@ -39,16 +56,22 @@ export class KitchenService {
     const orders = await this.getActiveOrders();
 
     return {
-      waiting: orders.filter((o) =>
-        o.items.some((i) => i.kitchenStatus === KitchenStatus.WAITING),
+      waiting: this.sortKitchenOrders(
+        orders.filter((o) =>
+          o.items.some((i) => i.kitchenStatus === KitchenStatus.WAITING),
+        ),
       ),
-      cooking: orders.filter(
-        (o) =>
-          o.items.some((i) => i.kitchenStatus === KitchenStatus.COOKING) &&
-          !o.items.some((i) => i.kitchenStatus === KitchenStatus.WAITING),
+      cooking: this.sortKitchenOrders(
+        orders.filter(
+          (o) =>
+            o.items.some((i) => i.kitchenStatus === KitchenStatus.COOKING) &&
+            !o.items.some((i) => i.kitchenStatus === KitchenStatus.WAITING),
+        ),
       ),
-      done: orders.filter((o) =>
-        o.items.every((i) => i.kitchenStatus === KitchenStatus.DONE),
+      done: this.sortKitchenOrders(
+        orders.filter((o) =>
+          o.items.every((i) => i.kitchenStatus === KitchenStatus.DONE),
+        ),
       ),
     };
   }

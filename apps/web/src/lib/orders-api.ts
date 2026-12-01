@@ -64,6 +64,21 @@ export interface Invoice {
   order?: Order;
 }
 
+export type KitchenRequestDirection = 'CASHIER_TO_KITCHEN' | 'KITCHEN_TO_CASHIER';
+export type KitchenRequestType = 'MODIFICATION' | 'RUSH' | 'ISSUE';
+
+export interface KitchenRequestItem {
+  id: string;
+  direction: KitchenRequestDirection;
+  type: KitchenRequestType;
+  message: string;
+  createdBy: string;
+  createdAt: string;
+  acknowledged: boolean;
+  acknowledgedBy?: string | null;
+  acknowledgedAt?: string | null;
+}
+
 export interface Order {
   id: string;
   orderCode: string;
@@ -75,6 +90,8 @@ export interface Order {
   total: number;
   deliveryAddress: string | null;
   note: string | null;
+  isPriority?: boolean;
+  kitchenRequests?: KitchenRequestItem[];
   createdAt: string;
   items: OrderItemLine[];
   customer?: Customer;
@@ -198,6 +215,51 @@ export async function assignDelivery(
   return fetchApi<Delivery>(`/delivery/${orderId}/assign`, {
     method: 'POST',
     body: JSON.stringify({ shipperId }),
+  });
+}
+
+export async function createKitchenRequest(
+  orderId: string,
+  data: {
+    direction: KitchenRequestDirection;
+    type: KitchenRequestType;
+    message: string;
+  },
+): Promise<Order> {
+  return fetchApi<Order>(`/orders/${orderId}/kitchen-requests`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function toggleOrderPriority(
+  orderId: string,
+  isPriority: boolean,
+): Promise<Order> {
+  return fetchApi<Order>(`/orders/${orderId}/priority`, {
+    method: 'PATCH',
+    body: JSON.stringify({ isPriority }),
+  });
+}
+
+export async function acknowledgeKitchenRequest(
+  orderId: string,
+  requestId: string,
+): Promise<Order> {
+  return fetchApi<Order>(
+    `/orders/${orderId}/kitchen-requests/${encodeURIComponent(requestId)}/acknowledge`,
+    { method: 'PATCH' },
+  );
+}
+
+export async function updateOrderItemNote(
+  orderId: string,
+  itemId: string,
+  note: string | null,
+): Promise<Order> {
+  return fetchApi<Order>(`/orders/${orderId}/items/${itemId}/note`, {
+    method: 'PATCH',
+    body: JSON.stringify({ note }),
   });
 }
 

@@ -7,7 +7,10 @@ import { LoyaltyAccount } from '../loyalty/loyalty-account.entity';
 import { PointTransaction } from '../loyalty/point-transaction.entity';
 import { Ingredient } from '../inventory/ingredient.entity';
 import { User } from '../users/user.entity';
-import { ReportsController } from './reports.controller';
+import {
+  ReportsController,
+  ReportsExportAliasController,
+} from './reports.controller';
 import { ReportsService } from './reports.service';
 
 /**
@@ -25,7 +28,7 @@ import { ReportsService } from './reports.service';
       User,
     ]),
   ],
-  controllers: [ReportsController],
+  controllers: [ReportsController, ReportsExportAliasController],
   providers: [ReportsService],
   exports: [ReportsService],
 })

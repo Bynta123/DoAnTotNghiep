@@ -4,22 +4,25 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { CartService } from '../cart/cart.service';
 import { Promotion } from '../promotions/entities/promotion.entity';
 import { PromotionsService } from '../promotions/promotions.service';
 import { Address } from '../users/entities/address.entity';
+import { User } from '../users/user.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { DiningTable } from '../tables/dining-table.entity';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { CreateOrderDto } from './dto/create-order.dto';
+import { CreateKitchenRequestDto } from './dto/kitchen-request.dto';
 import { QueryAdminOrdersDto } from './dto/query-admin-orders.dto';
 import { OrderItem } from './order-item.entity';
 import { OrderStatusLog } from './order-status-log.entity';
 import { OrderFulfillment, OrderStatus } from './order.enums';
 import { assertStatusTransition } from './order-transitions.util';
-import { Order } from './order.entity';
+import { KitchenRequestItem, Order } from './order.entity';
 
 @Injectable()
 export class OrdersService {
@@ -35,6 +38,8 @@ export class OrdersService {
     private readonly statusLogRepository: Repository<OrderStatusLog>,
     @InjectRepository(Address)
     private readonly addressRepository: Repository<Address>,
+    @InjectRepository(User)
+    private readonly userRepository: Repository<User>,
     @InjectRepository(DiningTable)
     private readonly tableRepository: Repository<DiningTable>,
     @InjectRepository(Promotion)
@@ -367,5 +372,149 @@ export class OrdersService {
       limit,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  private async resolveActorDisplayName(
+    actorId: string,
+    role: UserRole,
+  ): Promise<string> {
+    const actor = await this.userRepository.findOne({
+      where: { id: actorId },
+      select: ['id', 'fullName', 'email'],
+    });
+    if (actor?.fullName) return actor.fullName;
+    if (actor?.email) return actor.email;
+    return role;
+  }
+
+  async addKitchenRequest(
+    orderId: string,
+    dto: CreateKitchenRequestDto,
+    actorId: string,
+    actorRole: UserRole,
+  ): Promise<Order> {
+    const order = await this.orderRepository.findOne({
+      where: { id: orderId },
+    });
+    if (!order) {
+      throw new NotFoundException('Không tìm thấy đơn hàng');
+    }
+    if (
+      order.status === OrderStatus.COMPLETED ||
+      order.status === OrderStatus.CANCELLED
+    ) {
+      throw new BadRequestException(
+        'Không thể gửi yêu cầu cho đơn hàng đã hoàn tất hoặc đã hủy',
+      );
+    }
+
+    const createdBy = await this.resolveActorDisplayName(actorId, actorRole);
+    const existing = Array.isArray(order.kitchenRequests)
+      ? order.kitchenRequests
+      : [];
+
+    const newItem: KitchenRequestItem = {
+      id: randomUUID(),
+      direction: dto.direction,
+      type: dto.type,
+      message: dto.message.trim(),
+      createdBy,
+      createdAt: new Date().toISOString(),
+      acknowledged: false,
+      acknowledgedBy: null,
+      acknowledgedAt: null,
+    };
+
+    order.kitchenRequests = [...existing, newItem];
+    if (dto.type === 'RUSH') {
+      order.isPriority = true;
+    }
+
+    await this.orderRepository.save(order);
+    return this.findOneForUser(actorId, orderId, actorRole);
+  }
+
+  async togglePriority(
+    orderId: string,
+    isPriority: boolean,
+    actorId: string,
+    actorRole: UserRole,
+  ): Promise<Order> {
+    const order = await this.orderRepository.findOne({
+      where: { id: orderId },
+    });
+    if (!order) {
+      throw new NotFoundException('Không tìm thấy đơn hàng');
+    }
+    if (
+      order.status === OrderStatus.COMPLETED ||
+      order.status === OrderStatus.CANCELLED
+    ) {
+      throw new BadRequestException(
+        'Không thể đổi độ ưu tiên cho đơn hàng đã hoàn tất hoặc đã hủy',
+      );
+    }
+
+    order.isPriority = isPriority;
+    await this.orderRepository.save(order);
+    return this.findOneForUser(actorId, orderId, actorRole);
+  }
+
+  async acknowledgeKitchenRequest(
+    orderId: string,
+    requestId: string,
+    actorId: string,
+    actorRole: UserRole,
+  ): Promise<Order> {
+    const order = await this.orderRepository.findOne({
+      where: { id: orderId },
+    });
+    if (!order) {
+      throw new NotFoundException('Không tìm thấy đơn hàng');
+    }
+
+    const list = Array.isArray(order.kitchenRequests)
+      ? [...order.kitchenRequests]
+      : [];
+    const targetIdx = list.findIndex((r) => r.id === requestId);
+    if (targetIdx === -1) {
+      throw new NotFoundException('Không tìm thấy yêu cầu cần xác nhận');
+    }
+
+    const acknowledgedBy = await this.resolveActorDisplayName(
+      actorId,
+      actorRole,
+    );
+    list[targetIdx] = {
+      ...list[targetIdx],
+      acknowledged: true,
+      acknowledgedBy,
+      acknowledgedAt: new Date().toISOString(),
+    };
+
+    order.kitchenRequests = list;
+    await this.orderRepository.save(order);
+    return this.findOneForUser(actorId, orderId, actorRole);
+  }
+
+  async updateOrderItemNote(
+    orderId: string,
+    itemId: string,
+    note: string | null | undefined,
+    actorId: string,
+    actorRole: UserRole,
+  ): Promise<Order> {
+    const item = await this.orderItemRepository.findOne({
+      where: { id: itemId, orderId },
+    });
+    if (!item) {
+      throw new NotFoundException('Không tìm thấy món ăn trong đơn hàng');
+    }
+
+    const trimmed = note ? note.trim() : '';
+    item.note = trimmed.length > 0 ? trimmed : null;
+    await this.orderItemRepository.save(item);
+
+    return this.findOneForUser(actorId, orderId, actorRole);
   }
 }

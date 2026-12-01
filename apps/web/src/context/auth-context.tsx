@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { fetchApi } from '../lib/api-client';
+import { ApiError, ensureValidAccessToken, fetchApi } from '../lib/api-client';
 
 export interface UserProfile {
   id: string;
@@ -36,9 +36,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const refreshProfile = async () => {
-    const token = localStorage.getItem('accessToken');
-    if (!token) {
+  const refreshProfile = useCallback(async () => {
+    const validToken = await ensureValidAccessToken();
+    if (!validToken) {
       setUser(null);
       setIsLoading(false);
       return;
@@ -47,15 +47,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await fetchApi<UserProfile>('/users/me');
       setUser(data);
-    } catch {
-      // Token hết hạn hoặc không hợp lệ -> xóa token
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
-      setUser(null);
+    } catch (err) {
+      // Chỉ xóa phiên khi máy chủ từ chối xác thực (401/403/404), tránh mất phiên do lỗi mạng tạm thời
+      if (
+        err instanceof ApiError &&
+        (err.status === 401 || err.status === 403 || err.status === 404)
+      ) {
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('refreshToken');
+        setUser(null);
+      }
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     refreshProfile();
@@ -64,9 +69,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setIsLoading(false);
     };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === 'accessToken' || event.key === 'refreshToken') {
+        if (!localStorage.getItem('accessToken') && !localStorage.getItem('refreshToken')) {
+          setUser(null);
+          setIsLoading(false);
+        }
+      }
+    };
+
     window.addEventListener('auth:expired', handleExpired);
-    return () => window.removeEventListener('auth:expired', handleExpired);
-  }, []);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('auth:expired', handleExpired);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [refreshProfile]);
 
   const login = async (email: string, password: string) => {
     const res = await fetchApi<{
@@ -129,7 +148,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     try {
-      await fetchApi('/auth/logout', { method: 'POST' });
+      const validToken = await ensureValidAccessToken();
+      if (validToken) {
+        await fetchApi('/auth/logout', { method: 'POST' });
+      }
     } catch {
       // Bỏ qua lỗi server khi logout
     } finally {

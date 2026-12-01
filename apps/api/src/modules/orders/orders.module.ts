@@ -5,6 +5,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module';
 import { Promotion } from '../promotions/entities/promotion.entity';
 import { PromotionsModule } from '../promotions/promotions.module';
 import { Address } from '../users/entities/address.entity';
+import { User } from '../users/user.entity';
 import { DiningTable } from '../tables/dining-table.entity';
 import { OrderItem } from './order-item.entity';
 import { OrderStatusLog } from './order-status-log.entity';
@@ -19,6 +20,7 @@ import { OrdersService } from './orders.service';
       OrderItem,
       OrderStatusLog,
       Address,
+      User,
       DiningTable,
       Promotion,
     ]),
