@@ -52,14 +52,15 @@ export default function LoginPage() {
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-amber-200/80 mb-1.5">
-            Địa chỉ Email
+            Email hoặc Số điện thoại
           </label>
           <input
-            type="email"
+            type="text"
             required
+            autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="tenban@example.com"
+            placeholder="tenban@example.com hoặc 0901234567"
             className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-white/15 bg-surface-base text-white placeholder-white/30 focus:ring-2 focus:ring-amber-400 focus:border-amber-400 outline-none text-sm transition"
           />
         </div>
@@ -69,9 +70,12 @@ export default function LoginPage() {
             <label className="block text-xs font-semibold uppercase tracking-wider text-amber-200/80">
               Mật khẩu
             </label>
-            <span className="text-xs text-amber-400/70 hover:underline cursor-pointer">
+            <Link
+              href="/forgot-password"
+              className="text-xs text-amber-400/80 hover:text-amber-300 hover:underline transition"
+            >
               Quên mật khẩu?
-            </span>
+            </Link>
           </div>
           <input
             type="password"

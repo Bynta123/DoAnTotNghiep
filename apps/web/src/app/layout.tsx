@@ -23,6 +23,14 @@ const cormorant = Cormorant_Garamond({
 import { Providers } from '../components/providers';
 
 export const metadata: Metadata = {
+  icons: {
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/logo.svg', type: 'image/svg+xml' },
+    ],
+    shortcut: '/icon.svg',
+    apple: '/icon.svg',
+  },
   openGraph: {
     type: 'website',
     locale: 'vi_VN',
