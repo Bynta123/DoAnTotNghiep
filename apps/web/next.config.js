@@ -2,6 +2,7 @@
 const nextConfig = {
   // Cho phép tải ảnh từ API server local, Render và Cloudinary
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: 'http',
