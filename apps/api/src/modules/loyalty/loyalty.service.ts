@@ -77,7 +77,11 @@ export class LoyaltyService {
   }
 
   async getMyAccount(userId: string) {
-    await this.syncMissingPointsForUser(userId);
+    try {
+      await this.syncMissingPointsForUser(userId);
+    } catch (err) {
+      console.error(`Lỗi đồng bộ điểm tự động cho user ${userId}:`, err);
+    }
     return this.getOrCreateAccount(userId);
   }
 
@@ -87,6 +91,7 @@ export class LoyaltyService {
   async syncMissingPointsForUser(userId: string) {
     const completedOrders = await this.orderRepo
       .createQueryBuilder('o')
+      .select(['o.id'])
       .leftJoin(
         PointTransaction,
         'pt',
@@ -123,6 +128,7 @@ export class LoyaltyService {
   async syncAllMissingPoints() {
     const completedOrders = await this.orderRepo
       .createQueryBuilder('o')
+      .select(['o.id'])
       .leftJoin(
         PointTransaction,
         'pt',

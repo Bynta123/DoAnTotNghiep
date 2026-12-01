@@ -1,5 +1,6 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { CartModule } from '../cart/cart.module';
 import { LoyaltyModule } from '../loyalty/loyalty.module';
 import { Promotion } from '../promotions/entities/promotion.entity';
@@ -32,4 +33,29 @@ import { OrdersService } from './orders.service';
   providers: [OrdersService],
   exports: [OrdersService],
 })
-export class OrdersModule {}
+export class OrdersModule implements OnModuleInit {
+  private readonly logger = new Logger(OrdersModule.name);
+
+  constructor(private readonly dataSource: DataSource) {}
+
+  async onModuleInit() {
+    try {
+      await this.dataSource.query(
+        `ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "is_priority" boolean NOT NULL DEFAULT false`,
+      );
+      await this.dataSource.query(
+        `ALTER TABLE "orders" ADD COLUMN IF NOT EXISTS "kitchen_requests" jsonb NOT NULL DEFAULT '[]'::jsonb`,
+      );
+      await this.dataSource.query(
+        `ALTER TABLE "order_items" ADD COLUMN IF NOT EXISTS "note" varchar`,
+      );
+      await this.dataSource.query(
+        `CREATE INDEX IF NOT EXISTS "IDX_orders_is_priority_created_at" ON "orders" ("is_priority" DESC, "created_at" ASC)`,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Không thể tự động đảm bảo cột mở rộng cho bảng orders: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+}
