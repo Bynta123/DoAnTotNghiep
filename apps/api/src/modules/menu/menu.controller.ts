@@ -14,14 +14,13 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
-import { extname, join } from 'path';
-import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { memoryStorage } from 'multer';
 import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { UserRole } from '../users/enums/user-role.enum';
+import { CloudinaryService } from './cloudinary.service';
 import { CreateDishDto } from './dto/create-dish.dto';
 import { CreateRegionDto } from './dto/create-region.dto';
 import { QueryDishesDto } from './dto/query-dishes.dto';
@@ -29,20 +28,13 @@ import { UpdateDishDto } from './dto/update-dish.dto';
 import { UpdateRegionDto } from './dto/update-region.dto';
 import { MenuService } from './menu.service';
 
-// Cấu hình lưu trữ ảnh cục bộ trong thư mục /uploads
-const imageStorage = diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, join(process.cwd(), 'uploads'));
-  },
-  filename: (req, file, cb) => {
-    const randomName = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    const ext = extname(file.originalname);
-    cb(null, `${randomName}${ext}`);
-  },
-});
+// Dùng memoryStorage để stream trực tiếp lên Cloudinary (an toàn cho Render Free Tier)
+const imageMemoryStorage = memoryStorage();
+
+const ALLOWED_IMAGE_MIME = /^image\/(jpeg|jpg|png|webp)$/i;
 
 const imageFileFilter = (req: any, file: Express.Multer.File, cb: any) => {
-  if (!file.mimetype.match(/\/(jpg|jpeg|png|webp)$/)) {
+  if (!ALLOWED_IMAGE_MIME.test(file.mimetype)) {
     return cb(
       new BadRequestException(
         'Chỉ cho phép tải lên file ảnh định dạng jpg, jpeg, png hoặc webp',
@@ -55,7 +47,10 @@ const imageFileFilter = (req: any, file: Express.Multer.File, cb: any) => {
 
 @Controller()
 export class MenuController {
-  constructor(private readonly menuService: MenuService) {}
+  constructor(
+    private readonly menuService: MenuService,
+    private readonly cloudinaryService: CloudinaryService,
+  ) {}
 
   // ==================== DISHES PUBLIC APIS ====================
 
@@ -121,14 +116,39 @@ export class MenuController {
   }
 
   /**
-   * Upload ảnh món ăn và lưu vào thư mục /uploads
+   * Upload ảnh lên Cloudinary (folder amthuc/dishes) và trả về { url, publicId }
+   * Dùng memoryStorage + upload_stream, không ghi xuống đĩa local
+   */
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @Post('upload')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: imageMemoryStorage,
+      fileFilter: imageFileFilter,
+      limits: { fileSize: 5 * 1024 * 1024 }, // Tối đa 5MB
+    }),
+  )
+  async uploadImage(@UploadedFile() file: Express.Multer.File) {
+    if (!file || !file.buffer) {
+      throw new BadRequestException('Vui lòng chọn file ảnh để tải lên');
+    }
+
+    return this.cloudinaryService.uploadImageBuffer(
+      file.buffer,
+      'amthuc/dishes',
+    );
+  }
+
+  /**
+   * Upload ảnh món ăn trực tiếp lên Cloudinary và gắn vào bảng dish_images
    */
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
   @Post('dishes/:id/images')
   @UseInterceptors(
     FileInterceptor('file', {
-      storage: imageStorage,
+      storage: imageMemoryStorage,
       fileFilter: imageFileFilter,
       limits: { fileSize: 5 * 1024 * 1024 }, // Tối đa 5MB
     }),
@@ -138,14 +158,17 @@ export class MenuController {
     @UploadedFile() file: Express.Multer.File,
     @Body('isPrimary') isPrimary?: string,
   ) {
-    if (!file) {
+    if (!file || !file.buffer) {
       throw new BadRequestException('Vui lòng chọn file ảnh để tải lên');
     }
 
-    const imageUrl = `/uploads/${file.filename}`;
+    const uploaded = await this.cloudinaryService.uploadImageBuffer(
+      file.buffer,
+      'amthuc/dishes',
+    );
     const primary = isPrimary === 'true';
 
-    return this.menuService.addDishImage(id, imageUrl, primary);
+    return this.menuService.addDishImage(id, uploaded.url, primary);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

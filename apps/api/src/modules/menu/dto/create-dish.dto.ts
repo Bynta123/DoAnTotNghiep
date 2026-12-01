@@ -5,6 +5,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUrl,
   IsUUID,
   Max,
   MaxLength,
@@ -55,4 +56,12 @@ export class CreateDishDto {
   @IsOptional()
   @IsBoolean({ message: 'isActive phải là boolean' })
   isActive?: boolean;
+
+  @IsOptional()
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true },
+    { message: 'URL ảnh phải là đường dẫn hợp lệ bắt đầu bằng http:// hoặc https://' },
+  )
+  @MaxLength(500, { message: 'URL ảnh tối đa 500 ký tự' })
+  imageUrl?: string;
 }
