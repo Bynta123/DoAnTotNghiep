@@ -14,7 +14,7 @@ Tài liệu này liệt kê đầy đủ nguồn gốc, tác giả và giấy ph
 | 8 | Nước mía sả | `nuoc-mia-sa` | Sayhi2kojo | Wikimedia Commons | https://commons.wikimedia.org/wiki/File:Sugarcane_juice_Flavours.jpg | CC BY-SA 4.0 | Đúng món (nước mía ép tươi) |
 | 9 | Lẩu cá linh bông điên điển | `lau-ca-linh-bong-dien-dien` | Phương Huy | Wikimedia Commons | https://commons.wikimedia.org/wiki/File:L%E1%BA%ABu_Th%C3%A1i_chua_cay_%E1%BB%9F_qu%C3%A1n_%E1%BB%91c_La_C%C3%A0,_SnH_2013_(6).JPG | Public Domain | **Thay thế** (nồi lẩu cá/hải sản rau xanh) |
 | 10 | Bánh tét lá cẩm | `banh-tet-la-cam` | Lưu Ly | Wikimedia Commons | https://commons.wikimedia.org/wiki/File:Dia_banh_tet.jpg | Public Domain | **Thay thế** (đĩa bánh tét truyền thống) |
-| 11 | Ảnh Hero trang chủ | `hero-restaurant` | Jason Leung | Unsplash | https://unsplash.com/photos/nmpW_WwwVSc | Unsplash License | Không gian nhà hàng tối màu ấm |
+| 11 | Ảnh Hero trang chủ (Banner) | `hero-restaurant` | Chủ dự án cung cấp | CafeF CDN | https://cafefcdn.com/203337114487263232/2024/7/19/hmt-8730-17213581463311327485200.jpg | Người dùng cung cấp | Banner trang chủ |
 | 12 | Ảnh phụ trang chủ (Miền Tây) | `mekong-floating-market` | Christophe95 | Wikimedia Commons | https://commons.wikimedia.org/wiki/File:Cai_Rang_Floating_Market_2.jpg | CC BY-SA 4.0 | Chợ nổi Cái Răng, Cần Thơ |
 
 ## Ghi công bắt buộc (CC-BY / CC-BY-SA)

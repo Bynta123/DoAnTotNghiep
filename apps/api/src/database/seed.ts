@@ -111,6 +111,14 @@ async function seedMenuData() {
   const dishRepo = AppDataSource.getRepository(Dish);
   const dishImageRepo = AppDataSource.getRepository(DishImage);
 
+  const SITE_BANNER_IMAGES = {
+    heroBanner:
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796123065/amthuc/dishes/hero-restaurant.jpg',
+    storyImage:
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117100/amthuc/dishes/mekong-floating-market.jpg',
+  };
+  console.log(`🖼️  Banner trang chủ (Cloudinary): ${SITE_BANNER_IMAGES.heroBanner}`);
+
   const DISH_IMAGE_URLS: Record<string, string> = {
     'bun-mam-can-tho':
       'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117091/amthuc/dishes/bun-mam-can-tho.jpg',
