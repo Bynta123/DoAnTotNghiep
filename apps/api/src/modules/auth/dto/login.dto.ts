@@ -1,8 +1,9 @@
-import { IsEmail, IsNotEmpty, IsString } from 'class-validator';
+import { IsNotEmpty, IsString } from 'class-validator';
 
 export class LoginDto {
-  @IsEmail({}, { message: 'Email không đúng định dạng' })
-  @IsNotEmpty({ message: 'Email không được để trống' })
+  /** Chấp nhận Email hoặc Số điện thoại */
+  @IsString({ message: 'Email hoặc số điện thoại phải là chuỗi' })
+  @IsNotEmpty({ message: 'Vui lòng nhập email hoặc số điện thoại' })
   email: string;
 
   @IsString({ message: 'Mật khẩu phải là chuỗi' })

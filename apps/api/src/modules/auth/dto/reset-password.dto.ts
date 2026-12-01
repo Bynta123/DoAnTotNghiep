@@ -1,8 +1,12 @@
-import { IsNotEmpty, IsString, Length } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, Length } from 'class-validator';
 
 export class ResetPasswordDto {
-  @IsString({ message: 'Token reset phải là chuỗi' })
-  @IsNotEmpty({ message: 'Token reset không được để trống' })
+  @IsOptional()
+  @IsString({ message: 'Email hoặc số điện thoại phải là chuỗi' })
+  email?: string;
+
+  @IsString({ message: 'Mã xác thực phải là chuỗi' })
+  @IsNotEmpty({ message: 'Mã xác thực không được để trống' })
   token: string;
 
   @IsString({ message: 'Mật khẩu mới phải là chuỗi' })

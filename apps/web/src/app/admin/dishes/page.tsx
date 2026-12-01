@@ -3,11 +3,22 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../../context/auth-context';
-import { fetchApi } from '../../../lib/api-client';
-import { formatVnd } from '../../../lib/format';
+import { fetchApi, uploadFile } from '../../../lib/api-client';
+import { formatVnd, resolveUploadUrl } from '../../../lib/format';
 import { useToast } from '../../../components/ui/toast';
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog';
+import {
+  DishImagePicker,
+  isValidHttpUrl,
+  type ImageInputMode,
+} from '../../../components/admin/dish-image-picker';
 import type { Category, Dish, PaginatedDishes, Region } from '../../../lib/menu-types';
+
+function getPrimaryDishImage(dish: Dish): string | null {
+  const images = dish.images ?? [];
+  const primary = images.find((i) => i.isPrimary) ?? images[0];
+  return resolveUploadUrl(primary?.url);
+}
 
 export default function AdminDishesPage() {
   const { user, isLoading } = useAuth();
@@ -29,6 +40,11 @@ export default function AdminDishesPage() {
   const [createRegionId, setCreateRegionId] = useState('');
   const [createSpicy, setCreateSpicy] = useState('0');
   const [createTags, setCreateTags] = useState('');
+  const [createImageMode, setCreateImageMode] = useState<ImageInputMode>('file');
+  const [createImageFile, setCreateImageFile] = useState<File | null>(null);
+  const [createImageUrl, setCreateImageUrl] = useState('');
+  const [createImageError, setCreateImageError] = useState<string | null>(null);
+  const [createUploading, setCreateUploading] = useState(false);
   const [createLoading, setCreateLoading] = useState(false);
 
   // Edit modal
@@ -42,6 +58,12 @@ export default function AdminDishesPage() {
   const [editTags, setEditTags] = useState('');
   const [editIsAvailable, setEditIsAvailable] = useState(true);
   const [editIsActive, setEditIsActive] = useState(true);
+  const [editImageMode, setEditImageMode] = useState<ImageInputMode>('file');
+  const [editImageFile, setEditImageFile] = useState<File | null>(null);
+  const [editImageUrl, setEditImageUrl] = useState('');
+  const [editInitialImageUrl, setEditInitialImageUrl] = useState<string | null>(null);
+  const [editImageError, setEditImageError] = useState<string | null>(null);
+  const [editUploading, setEditUploading] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
 
   // Delete confirm
@@ -59,21 +81,21 @@ export default function AdminDishesPage() {
       setData(dishesRes);
       setCategories(catRes);
       setRegions(regRes);
-      if (catRes.length > 0 && !createCategoryId) {
-        setCreateCategoryId(catRes[0].id);
+      if (catRes.length > 0) {
+        setCreateCategoryId((prev) => prev || catRes[0].id);
       }
     } catch (err: any) {
       toast.error(err instanceof Error ? err.message : 'Lỗi tải danh sách món');
     } finally {
       setLoading(false);
     }
-  }, [createCategoryId, toast]);
+  }, [toast]);
 
   useEffect(() => {
     if (user?.role === 'ADMIN') {
       loadData();
     }
-  }, [user, loadData]);
+  }, [user?.role, loadData]);
 
   if (isLoading || !user || user.role !== 'ADMIN') return null;
 
@@ -100,13 +122,52 @@ export default function AdminDishesPage() {
     }
   };
 
+  const resetCreateForm = () => {
+    setCreateName('');
+    setCreatePrice('');
+    setCreateDescription('');
+    setCreateSpicy('0');
+    setCreateTags('');
+    setCreateImageMode('file');
+    setCreateImageFile(null);
+    setCreateImageUrl('');
+    setCreateImageError(null);
+  };
+
   const handleCreate = async () => {
     if (!createName.trim() || !createPrice || !createCategoryId) {
       toast.error('Vui lòng điền tên món, giá và danh mục');
       return;
     }
+
+    setCreateImageError(null);
+    let finalImageUrl: string | undefined;
+
+    if (createImageMode === 'url' && createImageUrl.trim()) {
+      if (!isValidHttpUrl(createImageUrl)) {
+        setCreateImageError('URL ảnh phải bắt đầu bằng http:// hoặc https://');
+        return;
+      }
+      finalImageUrl = createImageUrl.trim();
+    }
+
     setCreateLoading(true);
     try {
+      if (createImageMode === 'file' && createImageFile) {
+        setCreateUploading(true);
+        try {
+          const uploaded = await uploadFile<{ url: string }>('/upload', createImageFile);
+          finalImageUrl = uploaded.url;
+        } catch (uploadErr: any) {
+          const msg = uploadErr instanceof Error ? uploadErr.message : 'Tải ảnh lên thất bại';
+          setCreateImageError(msg);
+          toast.error(msg);
+          return;
+        } finally {
+          setCreateUploading(false);
+        }
+      }
+
       await fetchApi('/dishes', {
         method: 'POST',
         body: JSON.stringify({
@@ -119,15 +180,12 @@ export default function AdminDishesPage() {
           tasteTags: createTags.trim() || undefined,
           isAvailable: true,
           isActive: true,
+          ...(finalImageUrl ? { imageUrl: finalImageUrl } : {}),
         }),
       });
       toast.success(`Đã thêm món "${createName.trim()}"`);
       setShowCreate(false);
-      setCreateName('');
-      setCreatePrice('');
-      setCreateDescription('');
-      setCreateSpicy('0');
-      setCreateTags('');
+      resetCreateForm();
       await loadData();
     } catch (err: any) {
       toast.error(err instanceof Error ? err.message : 'Lỗi thêm món mới');
@@ -137,6 +195,7 @@ export default function AdminDishesPage() {
   };
 
   const openEdit = (d: Dish) => {
+    const primaryImg = getPrimaryDishImage(d);
     setEditModal(d);
     setEditName(d.name);
     setEditPrice(String(d.price));
@@ -147,6 +206,11 @@ export default function AdminDishesPage() {
     setEditTags(d.tasteTags || '');
     setEditIsAvailable(d.isAvailable);
     setEditIsActive(d.isActive);
+    setEditInitialImageUrl(primaryImg);
+    setEditImageMode('file');
+    setEditImageFile(null);
+    setEditImageUrl(primaryImg || '');
+    setEditImageError(null);
   };
 
   const handleEdit = async () => {
@@ -154,8 +218,38 @@ export default function AdminDishesPage() {
       toast.error('Vui lòng điền tên món và giá');
       return;
     }
+
+    setEditImageError(null);
+    let finalImageUrl: string | undefined;
+
+    if (editImageMode === 'url') {
+      const trimmed = editImageUrl.trim();
+      if (trimmed && trimmed !== (editInitialImageUrl || '')) {
+        if (!isValidHttpUrl(trimmed)) {
+          setEditImageError('URL ảnh phải bắt đầu bằng http:// hoặc https://');
+          return;
+        }
+        finalImageUrl = trimmed;
+      }
+    }
+
     setEditLoading(true);
     try {
+      if (editImageMode === 'file' && editImageFile) {
+        setEditUploading(true);
+        try {
+          const uploaded = await uploadFile<{ url: string }>('/upload', editImageFile);
+          finalImageUrl = uploaded.url;
+        } catch (uploadErr: any) {
+          const msg = uploadErr instanceof Error ? uploadErr.message : 'Tải ảnh lên thất bại';
+          setEditImageError(msg);
+          toast.error(msg);
+          return;
+        } finally {
+          setEditUploading(false);
+        }
+      }
+
       await fetchApi(`/dishes/${editModal.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -168,6 +262,7 @@ export default function AdminDishesPage() {
           tasteTags: editTags.trim() || undefined,
           isAvailable: editIsAvailable,
           isActive: editIsActive,
+          ...(finalImageUrl ? { imageUrl: finalImageUrl } : {}),
         }),
       });
       toast.success('Đã cập nhật thông tin món ăn');
@@ -222,7 +317,10 @@ export default function AdminDishesPage() {
           </Link>
           <button
             type="button"
-            onClick={() => setShowCreate(true)}
+            onClick={() => {
+              resetCreateForm();
+              setShowCreate(true);
+            }}
             className="px-4 py-2.5 bg-river-700 hover:bg-river-800 text-white rounded-xl font-semibold text-sm shadow transition"
           >
             + Thêm món mới
@@ -285,7 +383,7 @@ export default function AdminDishesPage() {
             <table className="w-full text-sm">
               <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
-                  <th className="text-left px-4 py-3 font-semibold text-gray-600">Tên món</th>
+                  <th className="text-left px-4 py-3 font-semibold text-gray-600">Món ăn</th>
                   <th className="text-left px-4 py-3 font-semibold text-gray-600">Danh mục</th>
                   <th className="text-right px-4 py-3 font-semibold text-gray-600">Giá</th>
                   <th className="text-center px-4 py-3 font-semibold text-gray-600">Độ cay</th>
@@ -294,84 +392,102 @@ export default function AdminDishesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filteredDishes.map((d) => (
-                  <tr key={d.id} className="hover:bg-gray-50 transition">
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-gray-900">{d.name}</p>
-                      <span className="text-xs text-gray-400 font-mono">/menu/{d.slug}</span>
-                      {d.tasteTags && (
-                        <p className="text-xs text-amber-700 mt-0.5">{d.tasteTags}</p>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-gray-600">
-                      <span className="px-2 py-0.5 bg-gray-100 rounded text-xs">
-                        {d.category?.name || 'Chưa phân loại'}
-                      </span>
-                      {d.region && (
-                        <span className="block text-[11px] text-gray-400 mt-0.5">
-                          📍 {d.region.name}
+                {filteredDishes.map((d) => {
+                  const thumb = getPrimaryDishImage(d);
+                  return (
+                    <tr key={d.id} className="hover:bg-gray-50 transition">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 shrink-0 flex items-center justify-center">
+                            {thumb ? (
+                              <img
+                                src={thumb}
+                                alt={d.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="text-xl">🍲</span>
+                            )}
+                          </div>
+                          <div>
+                            <p className="font-semibold text-gray-900">{d.name}</p>
+                            <span className="text-xs text-gray-400 font-mono">/menu/{d.slug}</span>
+                            {d.tasteTags && (
+                              <p className="text-xs text-amber-700 mt-0.5">{d.tasteTags}</p>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-gray-600">
+                        <span className="px-2 py-0.5 bg-gray-100 rounded text-xs">
+                          {d.category?.name || 'Chưa phân loại'}
                         </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right font-bold text-gray-900">
-                      {formatVnd(d.price)}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      {d.spicyLevel > 0 ? (
-                        <span className="text-red-500 font-mono text-xs">
-                          {'🌶️'.repeat(Math.min(d.spicyLevel, 3))}
-                        </span>
-                      ) : (
-                        <span className="text-gray-300 text-xs">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <div className="flex flex-col items-center gap-1">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
-                            d.isAvailable
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : 'bg-red-100 text-red-700'
-                          }`}
-                        >
-                          {d.isAvailable ? '✅ Còn món' : '⚠️ Hết món'}
-                        </span>
-                        {!d.isActive && (
-                          <span className="text-[10px] text-gray-400">(Đã ẩn)</span>
+                        {d.region && (
+                          <span className="block text-[11px] text-gray-400 mt-0.5">
+                            📍 {d.region.name}
+                          </span>
                         )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => toggleAvailability(d.id, d.isAvailable)}
-                          className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition ${
-                            d.isAvailable
-                              ? 'bg-orange-50 text-orange-600 hover:bg-orange-100'
-                              : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                          }`}
-                        >
-                          {d.isAvailable ? 'Báo hết' : 'Mở bán'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(d)}
-                          className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg transition"
-                        >
-                          ✏️ Sửa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(d)}
-                          className="px-2.5 py-1 bg-red-500 hover:bg-red-600 text-white text-xs font-semibold rounded-lg transition"
-                        >
-                          🗑️ Xóa
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-gray-900">
+                        {formatVnd(d.price)}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {d.spicyLevel > 0 ? (
+                          <span className="text-red-500 font-mono text-xs">
+                            {'🌶️'.repeat(Math.min(d.spicyLevel, 3))}
+                          </span>
+                        ) : (
+                          <span className="text-gray-300 text-xs">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <div className="flex flex-col items-center gap-1">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
+                              d.isAvailable
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-red-100 text-red-700'
+                            }`}
+                          >
+                            {d.isAvailable ? '✅ Còn món' : '⚠️ Hết món'}
+                          </span>
+                          {!d.isActive && (
+                            <span className="text-[10px] text-gray-400">(Đã ẩn)</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleAvailability(d.id, d.isAvailable)}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition ${
+                              d.isAvailable
+                                ? 'bg-orange-50 text-orange-600 hover:bg-orange-100'
+                                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {d.isAvailable ? 'Báo hết' : 'Mở bán'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(d)}
+                            className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg transition"
+                          >
+                            ✏️ Sửa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(d)}
+                            className="px-2.5 py-1 bg-red-500 hover:bg-red-600 text-white text-xs font-semibold rounded-lg transition"
+                          >
+                            🗑️ Xóa
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -382,10 +498,10 @@ export default function AdminDishesPage() {
       {showCreate && (
         <div
           className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => setShowCreate(false)}
+          onClick={() => !createLoading && setShowCreate(false)}
         >
           <div
-            className="bg-white rounded-2xl p-6 max-w-lg w-full shadow-2xl my-8"
+            className="bg-white rounded-2xl p-6 max-w-lg w-full shadow-2xl my-8 max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="font-bold text-river-900 text-lg mb-4">+ Thêm món ăn mới</h3>
@@ -462,6 +578,18 @@ export default function AdminDishesPage() {
                 </div>
               </div>
 
+              <DishImagePicker
+                mode={createImageMode}
+                onModeChange={setCreateImageMode}
+                selectedFile={createImageFile}
+                onFileChange={setCreateImageFile}
+                imageUrl={createImageUrl}
+                onImageUrlChange={setCreateImageUrl}
+                uploading={createUploading}
+                error={createImageError}
+                onErrorChange={setCreateImageError}
+              />
+
               <div>
                 <label className="block text-xs font-semibold text-gray-600 mb-1">Hương vị đặc trưng</label>
                 <input
@@ -488,8 +616,9 @@ export default function AdminDishesPage() {
             <div className="flex gap-2 mt-6">
               <button
                 type="button"
+                disabled={createLoading}
                 onClick={() => setShowCreate(false)}
-                className="flex-1 py-2 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50"
+                className="flex-1 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50"
               >
                 Hủy
               </button>
@@ -497,9 +626,13 @@ export default function AdminDishesPage() {
                 type="button"
                 onClick={handleCreate}
                 disabled={createLoading}
-                className="flex-1 py-2 rounded-lg bg-river-700 hover:bg-river-800 text-white text-sm font-semibold transition disabled:opacity-50"
+                className="flex-1 py-2.5 rounded-lg bg-river-700 hover:bg-river-800 text-white text-sm font-semibold transition disabled:opacity-50"
               >
-                {createLoading ? 'Đang thêm...' : 'Thêm món ăn'}
+                {createUploading
+                  ? 'Đang tải ảnh lên...'
+                  : createLoading
+                    ? 'Đang thêm...'
+                    : 'Thêm món ăn'}
               </button>
             </div>
           </div>
@@ -510,10 +643,10 @@ export default function AdminDishesPage() {
       {editModal && (
         <div
           className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => setEditModal(null)}
+          onClick={() => !editLoading && setEditModal(null)}
         >
           <div
-            className="bg-white rounded-2xl p-6 max-w-lg w-full shadow-2xl my-8"
+            className="bg-white rounded-2xl p-6 max-w-lg w-full shadow-2xl my-8 max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="font-bold text-river-900 text-lg mb-1">✏️ Sửa món ăn</h3>
@@ -590,6 +723,19 @@ export default function AdminDishesPage() {
                 </div>
               </div>
 
+              <DishImagePicker
+                mode={editImageMode}
+                onModeChange={setEditImageMode}
+                selectedFile={editImageFile}
+                onFileChange={setEditImageFile}
+                imageUrl={editImageUrl}
+                onImageUrlChange={setEditImageUrl}
+                existingImageUrl={editInitialImageUrl}
+                uploading={editUploading}
+                error={editImageError}
+                onErrorChange={setEditImageError}
+              />
+
               <div>
                 <label className="block text-xs font-semibold text-gray-600 mb-1">Hương vị đặc trưng</label>
                 <input
@@ -635,8 +781,9 @@ export default function AdminDishesPage() {
             <div className="flex gap-2 mt-6">
               <button
                 type="button"
+                disabled={editLoading}
                 onClick={() => setEditModal(null)}
-                className="flex-1 py-2 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50"
+                className="flex-1 py-2.5 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50"
               >
                 Hủy
               </button>
@@ -644,9 +791,13 @@ export default function AdminDishesPage() {
                 type="button"
                 onClick={handleEdit}
                 disabled={editLoading}
-                className="flex-1 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold transition disabled:opacity-50"
+                className="flex-1 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold transition disabled:opacity-50"
               >
-                {editLoading ? 'Đang lưu...' : 'Lưu thay đổi'}
+                {editUploading
+                  ? 'Đang tải ảnh lên...'
+                  : editLoading
+                    ? 'Đang lưu...'
+                    : 'Lưu thay đổi'}
               </button>
             </div>
           </div>

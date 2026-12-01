@@ -1,15 +1,47 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { SiteHeader } from '../components/site-header';
 import { SiteFooter } from '../components/site-footer';
 import { useAuth } from '../context/auth-context';
 
+const HERO_BANNER_URL =
+  'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796123065/amthuc/dishes/hero-restaurant.jpg';
+
 const FEATURED_DISHES = [
-  { icon: '🍜', name: 'Bún Mắm', region: 'Cần Thơ', desc: 'Hương vị đặc trưng miền Tây' },
-  { icon: '🫕', name: 'Lẩu Mắm', region: 'An Giang', desc: 'Nước lẩu đậm đà, cay nồng' },
-  { icon: '🥞', name: 'Bánh Xèo', region: 'Vĩnh Long', desc: 'Giòn rụm, nhân thịt tươi' },
-  { icon: '🐟', name: 'Cá Lóc Nướng', region: 'Đồng Tháp', desc: 'Nướng trui truyền thống' },
+  {
+    slug: 'bun-mam-can-tho',
+    name: 'Bún Mắm Cần Thơ',
+    region: 'Cần Thơ',
+    desc: 'Nước lèo mắm cá linh đậm đà cùng tôm, mực, thịt ba chỉ và rau sống',
+    image:
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117091/amthuc/dishes/bun-mam-can-tho.jpg',
+  },
+  {
+    slug: 'lau-mam-bac-lieu',
+    name: 'Lẩu Mắm Bạc Liêu',
+    region: 'Bạc Liêu',
+    desc: 'Nước lẩu đậm đà, cay nồng ăn kèm cá basa và bông điên điển',
+    image:
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117099/amthuc/dishes/lau-mam-bac-lieu.jpg',
+  },
+  {
+    slug: 'banh-xeo-mien-tay',
+    name: 'Bánh Xèo Miền Tây',
+    region: 'Cần Thơ',
+    desc: 'Vỏ bánh giòn rụm, nhân tôm thịt tươi cuốn rau rừng chấm mắm nêm',
+    image:
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117090/amthuc/dishes/banh-xeo-mien-tay.jpg',
+  },
+  {
+    slug: 'ca-loc-nuong-trui',
+    name: 'Cá Lóc Nướng Trui',
+    region: 'An Giang',
+    desc: 'Cá lóc đồng nướng trui truyền thống thơm lừng, ăn kèm muối ớt chanh',
+    image:
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117093/amthuc/dishes/ca-loc-nuong-trui.jpg',
+  },
 ];
 
 export default function HomePage() {
@@ -27,7 +59,7 @@ export default function HomePage() {
           <div
             className="absolute inset-0 bg-cover bg-center"
             style={{
-              backgroundImage: `url('https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117097/amthuc/dishes/hero-restaurant.jpg')`,
+              backgroundImage: `url('${HERO_BANNER_URL}')`,
             }}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-surface-base via-surface-base/60 to-surface-base/20" />
@@ -123,24 +155,31 @@ export default function HomePage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {FEATURED_DISHES.map((dish) => (
             <Link
-              key={dish.name}
-              href="/menu"
-              className="group bg-surface-card hover:bg-surface-raised border border-white/10 hover:border-amber-400/30 rounded-2xl p-6 transition-all duration-300 flex flex-col justify-between min-h-[220px]"
+              key={dish.slug}
+              href={`/menu/${dish.slug}`}
+              className="group bg-surface-card hover:bg-surface-raised border border-white/10 hover:border-amber-400/30 rounded-2xl overflow-hidden transition-all duration-300 flex flex-col shadow-lg hover:shadow-2xl hover:shadow-amber-500/10 hover:-translate-y-1"
             >
-              <div>
-                <span className="text-4xl block mb-4 group-hover:scale-110 transition-transform origin-left">
-                  {dish.icon}
+              <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-900/60">
+                <Image
+                  src={dish.image}
+                  alt={dish.name}
+                  fill
+                  className="object-cover group-hover:scale-105 transition-transform duration-500"
+                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-surface-card/80 via-transparent to-transparent" />
+                <span className="absolute bottom-3 left-3 text-[10px] font-semibold text-amber-300 bg-black/60 backdrop-blur-sm border border-amber-400/30 uppercase tracking-widest px-2.5 py-1 rounded-full">
+                  📍 {dish.region}
                 </span>
-                <span className="text-[11px] text-amber-400/90 uppercase tracking-widest block mb-1">
-                  {dish.region}
-                </span>
+              </div>
+              <div className="p-5 flex flex-col flex-1 justify-between">
                 <h3 className="font-serif text-xl text-white group-hover:text-amber-200 transition font-medium">
                   {dish.name}
                 </h3>
+                <p className="text-xs text-white/55 mt-2.5 leading-relaxed">
+                  {dish.desc}
+                </p>
               </div>
-              <p className="text-xs text-white/50 mt-4 leading-relaxed">
-                {dish.desc}
-              </p>
             </Link>
           ))}
         </div>

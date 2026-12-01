@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { fetchApi } from '../lib/api-client';
 
 export interface UserProfile {
@@ -8,6 +8,7 @@ export interface UserProfile {
   email: string;
   fullName: string;
   phone: string | null;
+  avatarUrl?: string | null;
   role: 'CUSTOMER' | 'ADMIN' | 'CASHIER' | 'KITCHEN' | 'SHIPPER';
 }
 
@@ -15,6 +16,10 @@ interface AuthContextType {
   user: UserProfile | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginWithTokens: (
+    accessToken: string,
+    refreshToken?: string | null,
+  ) => Promise<UserProfile | null>;
   register: (data: {
     email: string;
     password: string;
@@ -54,6 +59,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     refreshProfile();
+
+    const handleExpired = () => {
+      setUser(null);
+      setIsLoading(false);
+    };
+    window.addEventListener('auth:expired', handleExpired);
+    return () => window.removeEventListener('auth:expired', handleExpired);
   }, []);
 
   const login = async (email: string, password: string) => {
@@ -69,6 +81,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('refreshToken', res.tokens.refreshToken);
     setUser(res.user);
   };
+
+  const loginWithTokens = useCallback(
+    async (
+      accessToken: string,
+      refreshToken?: string | null,
+    ): Promise<UserProfile | null> => {
+      localStorage.setItem('accessToken', accessToken);
+      if (refreshToken) {
+        localStorage.setItem('refreshToken', refreshToken);
+      }
+
+      try {
+        const profile = await fetchApi<UserProfile>('/users/me');
+        setUser(profile);
+        setIsLoading(false);
+        return profile;
+      } catch {
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('refreshToken');
+        setUser(null);
+        setIsLoading(false);
+        return null;
+      }
+    },
+    [],
+  );
 
   const register = async (data: {
     email: string;
@@ -107,6 +145,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         isLoading,
         login,
+        loginWithTokens,
         register,
         logout,
         refreshProfile,

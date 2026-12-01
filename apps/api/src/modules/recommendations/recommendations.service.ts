@@ -32,9 +32,10 @@ export class RecommendationsService {
    * Gợi ý cho người dùng (nếu có userId → cá nhân hóa)
    */
   async recommend(userId?: string, limit = 10): Promise<Dish[]> {
-    // 1. Bán chạy – top theo sold_count
+    // 1. Bán chạy – top theo sold_count (kèm ảnh, danh mục, vùng miền)
     const popular = await this.dishRepo.find({
-      where: { isAvailable: true },
+      where: { isAvailable: true, isActive: true },
+      relations: ['images', 'category', 'region'],
       order: { soldCount: 'DESC' },
       take: 30,
     });
@@ -114,7 +115,8 @@ export class RecommendationsService {
       const dish = await this.dishRepo.findOne({ where: { id: dishId } });
       if (!dish) return [];
       return this.dishRepo.find({
-        where: { categoryId: dish.categoryId, isAvailable: true },
+        where: { categoryId: dish.categoryId, isAvailable: true, isActive: true },
+        relations: ['images', 'category', 'region'],
         take: limit,
       });
     }
@@ -137,8 +139,12 @@ export class RecommendationsService {
 
     return this.dishRepo
       .createQueryBuilder('d')
+      .leftJoinAndSelect('d.images', 'images')
+      .leftJoinAndSelect('d.category', 'category')
+      .leftJoinAndSelect('d.region', 'region')
       .where('d.id IN (:...topIds)', { topIds })
       .andWhere('d.isAvailable = true')
+      .andWhere('d.isActive = true')
       .getMany();
   }
 }

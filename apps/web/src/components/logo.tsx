@@ -18,17 +18,17 @@ export function Logo({
 }: LogoProps) {
   const sizeClasses = {
     sm: {
-      icon: 'w-7 h-7 text-sm',
+      icon: 'w-8 h-8',
       text: 'text-base',
       slogan: 'text-[10px]',
     },
     md: {
-      icon: 'w-8 h-8 sm:w-9 sm:h-9 text-base sm:text-lg',
+      icon: 'w-9 h-9 sm:w-10 sm:h-10',
       text: 'text-lg sm:text-xl',
       slogan: 'text-xs',
     },
     lg: {
-      icon: 'w-11 h-11 text-xl sm:text-2xl',
+      icon: 'w-12 h-12 sm:w-14 sm:h-14',
       text: 'text-2xl sm:text-3xl',
       slogan: 'text-sm',
     },
@@ -37,10 +37,14 @@ export function Logo({
   const content = (
     <div className={`inline-flex items-center gap-2.5 group select-none ${className}`}>
       <div
-        className={`${sizeClasses.icon} rounded-full bg-amber-500/20 border border-amber-400/40 flex items-center justify-center shrink-0 group-hover:bg-amber-500/30 group-hover:scale-105 transition-all duration-300 shadow-sm`}
+        className={`${sizeClasses.icon} rounded-xl overflow-hidden shrink-0 group-hover:scale-105 transition-transform duration-300 shadow-md shadow-amber-500/15 ring-1 ring-amber-400/30`}
         aria-hidden="true"
       >
-        🌾
+        <img
+          src="/logo.svg"
+          alt=""
+          className="w-full h-full object-contain"
+        />
       </div>
       <div className="flex flex-col">
         <span
