@@ -313,14 +313,18 @@ export class AuthService {
           'JWT_ACCESS_SECRET',
           'access_secret_default_key_amthuc_2026',
         ),
-        expiresIn: this.configService.get<string>('JWT_ACCESS_EXPIRATION', '15m'),
+        expiresIn:
+          this.configService.get<string>('JWT_ACCESS_EXPIRES_IN') ||
+          this.configService.get<string>('JWT_ACCESS_EXPIRATION', '15m'),
       }),
       this.jwtService.signAsync(payload, {
         secret: this.configService.get<string>(
           'JWT_REFRESH_SECRET',
           'refresh_secret_default_key_amthuc_2026',
         ),
-        expiresIn: this.configService.get<string>('JWT_REFRESH_EXPIRATION', '7d'),
+        expiresIn:
+          this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') ||
+          this.configService.get<string>('JWT_REFRESH_EXPIRATION', '7d'),
       }),
     ]);
 
