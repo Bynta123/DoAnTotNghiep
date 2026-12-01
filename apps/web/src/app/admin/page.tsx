@@ -28,7 +28,7 @@ const FEATURED_MODULES = [
     icon: '🍳',
     desc: 'Nhận đơn nấu trực tiếp, cập nhật chế biến & báo món sẵn sàng',
     image:
-      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117091/amthuc/dishes/bun-mam-can-tho.jpg',
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796124826/amthuc/admin/admin-kitchen.jpg',
   },
   {
     href: '/admin/dishes',
@@ -37,7 +37,7 @@ const FEATURED_MODULES = [
     icon: '🍽️',
     desc: 'Thêm, sửa, xóa món đặc sản và bật/tắt tình trạng còn hàng',
     image:
-      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117090/amthuc/dishes/banh-xeo-mien-tay.jpg',
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796124829/amthuc/admin/admin-menu.jpg',
   },
   {
     href: '/admin/orders',
@@ -46,7 +46,7 @@ const FEATURED_MODULES = [
     icon: '🧾',
     desc: 'Xác nhận đơn, đối soát COD / VietQR, điều phối giao hàng',
     image:
-      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117099/amthuc/dishes/lau-mam-bac-lieu.jpg',
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796124832/amthuc/admin/admin-orders.jpg',
   },
   {
     href: '/admin/reports',
@@ -55,7 +55,7 @@ const FEATURED_MODULES = [
     icon: '📈',
     desc: 'Biểu đồ doanh thu theo ngày/tháng, top món bán chạy & hội viên',
     image:
-      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117100/amthuc/dishes/mekong-floating-market.jpg',
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796124833/amthuc/admin/admin-reports.jpg',
   },
 ];
 

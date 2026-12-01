@@ -59,21 +59,21 @@ export default function AdminDishesPage() {
       setData(dishesRes);
       setCategories(catRes);
       setRegions(regRes);
-      if (catRes.length > 0 && !createCategoryId) {
-        setCreateCategoryId(catRes[0].id);
+      if (catRes.length > 0) {
+        setCreateCategoryId((prev) => prev || catRes[0].id);
       }
     } catch (err: any) {
       toast.error(err instanceof Error ? err.message : 'Lỗi tải danh sách món');
     } finally {
       setLoading(false);
     }
-  }, [createCategoryId, toast]);
+  }, [toast]);
 
   useEffect(() => {
     if (user?.role === 'ADMIN') {
       loadData();
     }
-  }, [user, loadData]);
+  }, [user?.role, loadData]);
 
   if (isLoading || !user || user.role !== 'ADMIN') return null;
 

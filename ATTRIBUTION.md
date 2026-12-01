@@ -16,6 +16,10 @@ Tài liệu này liệt kê đầy đủ nguồn gốc, tác giả và giấy ph
 | 10 | Bánh tét lá cẩm | `banh-tet-la-cam` | Lưu Ly | Wikimedia Commons | https://commons.wikimedia.org/wiki/File:Dia_banh_tet.jpg | Public Domain | **Thay thế** (đĩa bánh tét truyền thống) |
 | 11 | Ảnh Hero trang chủ (Banner) | `hero-restaurant` | Chủ dự án cung cấp | CafeF CDN | https://cafefcdn.com/203337114487263232/2024/7/19/hmt-8730-17213581463311327485200.jpg | Người dùng cung cấp | Banner trang chủ |
 | 12 | Ảnh phụ trang chủ (Miền Tây) | `mekong-floating-market` | Christophe95 | Wikimedia Commons | https://commons.wikimedia.org/wiki/File:Cai_Rang_Floating_Market_2.jpg | CC BY-SA 4.0 | Chợ nổi Cái Răng, Cần Thơ |
+| 13 | Quản trị – Bếp KDS | `admin-kitchen` | tommao wang | Unsplash | https://images.unsplash.com/photo-1763685805275-1845419c01a1 | Unsplash License | Đầu bếp nấu lửa trong gian bếp nhà hàng |
+| 14 | Quản trị – Thực đơn | `admin-menu` | Unsplash Contributor | Unsplash | https://images.unsplash.com/photo-1790689424629-d6118494782a | Unsplash License | Quyển thực đơn trên bàn gỗ nhà hàng |
+| 15 | Quản trị – Đơn hàng & Thu ngân | `admin-orders` | SpotOn | Unsplash | https://images.unsplash.com/photo-1778791097093-1ec3a3536d00 | Unsplash License | Thanh toán POS & quản lý đơn tại quầy thu ngân |
+| 16 | Quản trị – Báo cáo doanh thu | `admin-reports` | Stephen Dawson | Unsplash | https://images.unsplash.com/photo-1526628953301-3e589a6a8b74 | Unsplash License | Màn hình biểu đồ phân tích doanh thu |
 
 ## Ghi công bắt buộc (CC-BY / CC-BY-SA)
 - **Bún Mắm Sóc Trăng**: Photo by Alpha, licensed under [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/).

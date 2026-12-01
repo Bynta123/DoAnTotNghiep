@@ -11,40 +11,121 @@ export interface ApiResponse<T = any> {
   statusCode?: number;
 }
 
+const AUTH_NO_REFRESH_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
+
+// Single-flight promise tránh nhiều request song song cùng gọi /auth/refresh (token rotation)
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+
+  if (refreshPromise) {
+    return refreshPromise;
+  }
+
+  refreshPromise = (async () => {
+    const refreshToken = localStorage.getItem('refreshToken');
+    if (!refreshToken) {
+      return null;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+
+      if (!res.ok) {
+        return null;
+      }
+
+      const data = await res.json().catch(() => null);
+      const newAccess = data?.tokens?.accessToken;
+      const newRefresh = data?.tokens?.refreshToken;
+
+      if (newAccess && newRefresh) {
+        localStorage.setItem('accessToken', newAccess);
+        localStorage.setItem('refreshToken', newRefresh);
+        return newAccess as string;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+}
+
+function clearAuthAndNotify() {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem('accessToken');
+  localStorage.removeItem('refreshToken');
+  window.dispatchEvent(new Event('auth:expired'));
+}
+
 export async function fetchApi<T = any>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+  const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = `${API_BASE_URL}${normalizedEndpoint}`;
 
-  // Lấy access token từ localStorage (nếu chạy phía client)
+  const buildHeaders = (token: string | null): Record<string, string> => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(options.headers as Record<string, string>),
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return headers;
+  };
+
   let token: string | null = null;
   if (typeof window !== 'undefined') {
     token = localStorage.getItem('accessToken');
   }
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(options.headers as Record<string, string>),
-  };
-
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  const response = await fetch(url, {
+  let response = await fetch(url, {
     ...options,
-    headers,
+    headers: buildHeaders(token),
   });
+
+  // Tự động làm mới Access Token khi gặp 401 (trừ các endpoint auth công khai)
+  const shouldAttemptRefresh =
+    response.status === 401 &&
+    typeof window !== 'undefined' &&
+    !AUTH_NO_REFRESH_PATHS.some((p) => normalizedEndpoint.startsWith(p));
+
+  if (shouldAttemptRefresh) {
+    const newAccessToken = await refreshAccessToken();
+    if (newAccessToken) {
+      response = await fetch(url, {
+        ...options,
+        headers: buildHeaders(newAccessToken),
+      });
+    } else if (token || localStorage.getItem('refreshToken')) {
+      clearAuthAndNotify();
+    }
+  }
 
   const responseData = await response.json().catch(() => null);
 
   if (!response.ok) {
     const errorMessage =
-      responseData?.message ||
       (Array.isArray(responseData?.message)
         ? responseData.message.join(', ')
-        : 'Có lỗi xảy ra khi gọi máy chủ');
+        : responseData?.message) || 'Có lỗi xảy ra khi gọi máy chủ';
     throw new Error(errorMessage);
   }
 
