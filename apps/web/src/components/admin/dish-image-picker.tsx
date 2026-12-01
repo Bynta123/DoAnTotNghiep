@@ -1,6 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ImageIcon,
+  Link2,
+  Loader2,
+  Upload,
+} from 'lucide-react';
 import { resolveUploadUrl } from '../../lib/format';
 
 export type ImageInputMode = 'file' | 'url';
@@ -95,10 +103,10 @@ export function DishImagePicker({
           : null;
 
   return (
-    <div className="space-y-2.5 rounded-xl border border-gray-200 bg-gray-50/70 p-3.5">
+    <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-gray-700">Hình ảnh món ăn</span>
-        <div className="inline-flex rounded-lg bg-white p-0.5 border border-gray-200">
+        <span className="text-xs font-semibold text-slate-700">Hình ảnh món ăn</span>
+        <div className="inline-flex rounded-lg bg-white p-0.5 border border-slate-200">
           <button
             type="button"
             disabled={uploading}
@@ -106,13 +114,14 @@ export function DishImagePicker({
               onModeChange('file');
               onErrorChange?.(null);
             }}
-            className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition ${
               mode === 'file'
-                ? 'bg-river-700 text-white shadow-sm'
-                : 'text-gray-600 hover:text-gray-900'
+                ? 'bg-emerald-700 text-white shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            📤 Tải từ máy
+            <Upload className="w-3.5 h-3.5" />
+            <span>Tải từ máy</span>
           </button>
           <button
             type="button"
@@ -121,13 +130,14 @@ export function DishImagePicker({
               onModeChange('url');
               onErrorChange?.(null);
             }}
-            className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition ${
               mode === 'url'
-                ? 'bg-river-700 text-white shadow-sm'
-                : 'text-gray-600 hover:text-gray-900'
+                ? 'bg-emerald-700 text-white shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            🔗 Dán link URL
+            <Link2 className="w-3.5 h-3.5" />
+            <span>Dán link URL</span>
           </button>
         </div>
       </div>
@@ -140,9 +150,9 @@ export function DishImagePicker({
             accept="image/jpeg,image/png,image/webp"
             disabled={uploading}
             onChange={handleSelectFile}
-            className="block w-full text-xs text-gray-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-river-50 file:text-river-700 hover:file:bg-river-100 cursor-pointer"
+            className="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer"
           />
-          <div className="flex items-center justify-between text-[11px] text-gray-500">
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
             <span>Định dạng: JPG, PNG, WEBP · Tối đa 5MB (tự động lưu lên Cloudinary)</span>
             {selectedFile && !uploading && (
               <button
@@ -151,15 +161,18 @@ export function DishImagePicker({
                   onFileChange(null);
                   if (fileInputRef.current) fileInputRef.current.value = '';
                 }}
-                className="text-red-600 hover:underline font-medium shrink-0 ml-2"
+                className="text-rose-600 hover:underline font-medium shrink-0 ml-2"
               >
                 Bỏ chọn
               </button>
             )}
           </div>
           {selectedFile && (
-            <p className="text-xs text-emerald-700 font-medium truncate">
-              ✓ Đã chọn: {selectedFile.name} ({Math.round(selectedFile.size / 1024)} KB)
+            <p className="text-xs text-emerald-700 font-medium truncate inline-flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Đã chọn: {selectedFile.name} ({Math.round(selectedFile.size / 1024)} KB)
+              </span>
             </p>
           )}
         </div>
@@ -174,9 +187,9 @@ export function DishImagePicker({
               onErrorChange?.(null);
             }}
             placeholder="https://res.cloudinary.com/... hoặc link ảnh trực tiếp"
-            className="w-full px-3 py-2 border border-gray-300 bg-white rounded-lg text-sm focus:ring-2 focus:ring-river-400 outline-none"
+            className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 outline-none"
           />
-          <p className="text-[11px] text-gray-500">
+          <p className="text-[11px] text-slate-500">
             Dán đường dẫn ảnh hợp lệ bắt đầu bằng <code className="font-mono">http://</code> hoặc{' '}
             <code className="font-mono">https://</code>. Để trống nếu muốn giữ ảnh hiện tại.
           </p>
@@ -184,13 +197,14 @@ export function DishImagePicker({
       )}
 
       {error && (
-        <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
-          ⚠️ {error}
+        <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          <span>{error}</span>
         </p>
       )}
 
       {/* Live Preview */}
-      <div className="relative rounded-xl overflow-hidden border border-gray-200 bg-white aspect-[16/9] max-h-44 w-full flex items-center justify-center">
+      <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white aspect-[16/9] max-h-44 w-full flex items-center justify-center">
         {previewSrc && !previewBroken ? (
           <>
             <img
@@ -200,15 +214,15 @@ export function DishImagePicker({
               className="w-full h-full object-cover"
             />
             {uploading && (
-              <div className="absolute inset-0 bg-black/60 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 text-white text-xs font-semibold">
-                <span className="w-6 h-6 border-2 border-white/30 border-t-amber-400 rounded-full animate-spin" />
+              <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 text-white text-xs font-semibold">
+                <Loader2 className="w-6 h-6 animate-spin text-amber-400" />
                 <span>Đang tải ảnh lên Cloudinary...</span>
               </div>
             )}
           </>
         ) : (
-          <div className="text-center px-4 py-6 text-gray-400 text-xs space-y-1">
-            <span className="text-2xl block">🖼️</span>
+          <div className="text-center px-4 py-6 text-slate-400 text-xs flex flex-col items-center gap-1.5">
+            <ImageIcon className="w-7 h-7 text-slate-300" />
             <p>
               {previewBroken
                 ? 'Không tải được ảnh xem trước. Hãy kiểm tra lại đường dẫn URL.'
