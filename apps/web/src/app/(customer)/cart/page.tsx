@@ -3,10 +3,12 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { Award, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../../../context/auth-context';
 import { fetchApi } from '../../../lib/api-client';
 import {
   fetchCart,
+  notifyCartUpdated,
   removeCartItem,
   updateCartItem,
   type CartResponse,
@@ -143,6 +145,7 @@ export default function CartPage() {
         note: note.trim() || undefined,
       });
       await createPayment({ orderId: order.id, method: paymentMethod });
+      notifyCartUpdated(0);
       router.push(`/orders/${order.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Đặt đơn thất bại');
@@ -346,7 +349,8 @@ export default function CartPage() {
                 <div className="border border-amber-500/30 bg-amber-500/10 rounded-2xl p-4 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-semibold text-amber-300 flex items-center gap-1.5">
-                      <span>🎖️</span> Điểm tích lũy Hương Quê
+                      <Award className="w-4 h-4 text-amber-400" />
+                      <span>Điểm tích lũy Hương Quê</span>
                     </span>
                     <span className="text-xs text-amber-200/80 bg-black/20 px-2.5 py-1 rounded-full border border-amber-500/20 font-mono">
                       Khả dụng: {userPoints.toLocaleString('vi-VN')} điểm
@@ -408,7 +412,10 @@ export default function CartPage() {
                 </p>
                 {pointsDiscount > 0 && (
                   <p className="flex justify-between text-emerald-400 font-medium">
-                    <span>🎖️ Giảm từ điểm tích lũy</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Award className="w-3.5 h-3.5" />
+                      <span>Giảm từ điểm tích lũy</span>
+                    </span>
                     <span>-{formatVnd(pointsDiscount)}</span>
                   </p>
                 )}
@@ -435,8 +442,10 @@ export default function CartPage() {
             </div>
           </div>
         ) : (
-          <div className="text-center text-white/70 bg-white/[0.04] rounded-2xl p-12 border border-white/10">
-            <span className="text-5xl block mb-3">🛒</span>
+          <div className="text-center text-white/70 bg-white/[0.04] rounded-2xl p-12 border border-white/10 flex flex-col items-center">
+            <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-center text-amber-300 mb-4">
+              <ShoppingBag className="w-7 h-7" />
+            </div>
             <p className="mb-4 font-serif text-lg">Giỏ hàng của bạn đang trống</p>
             <Link
               href="/menu"

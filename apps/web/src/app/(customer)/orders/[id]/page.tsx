@@ -3,6 +3,13 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  MapPin,
+  Printer,
+  QrCode,
+  Star,
+} from 'lucide-react';
 import { StatusBadge } from '../../../../components/status-badge';
 import { useAuth } from '../../../../context/auth-context';
 import { formatVnd } from '../../../../lib/format';
@@ -149,8 +156,11 @@ export default function OrderDetailPage() {
             </header>
 
             {order.deliveryAddress && (
-              <p className="text-xs text-white/70 bg-white/5 p-3.5 rounded-xl border border-white/10">
-                📍 <strong className="text-white">Địa chỉ giao:</strong> {order.deliveryAddress}
+              <p className="text-xs text-white/70 bg-white/5 p-3.5 rounded-xl border border-white/10 flex items-start gap-2">
+                <MapPin className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-white">Địa chỉ giao:</strong> {order.deliveryAddress}
+                </span>
               </p>
             )}
 
@@ -215,7 +225,8 @@ export default function OrderDetailPage() {
                   onClick={handleOpenVietQr}
                   className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold flex items-center justify-center gap-2 shadow-lg transition tracking-wider uppercase text-xs"
                 >
-                  <span>📱</span> Thanh toán chuyển khoản qua VietQR
+                  <QrCode className="w-4 h-4" />
+                  <span>Thanh toán chuyển khoản qua VietQR</span>
                 </button>
               )}
 
@@ -229,7 +240,8 @@ export default function OrderDetailPage() {
                     }}
                     className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold flex items-center justify-center gap-2 shadow-lg transition tracking-wider uppercase text-xs"
                   >
-                    <span>⭐</span> Đánh giá món ăn & trải nghiệm
+                    <Star className="w-4 h-4 fill-current" />
+                    <span>Đánh giá món ăn & trải nghiệm</span>
                   </button>
 
                   <button
@@ -237,7 +249,8 @@ export default function OrderDetailPage() {
                     onClick={handleOpenInvoice}
                     className="w-full py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold flex items-center justify-center gap-2 border border-white/15 transition tracking-wider uppercase text-xs"
                   >
-                    <span>🖨</span> Xem & In Hóa Đơn
+                    <Printer className="w-4 h-4" />
+                    <span>Xem & In Hóa Đơn</span>
                   </button>
                 </>
               )}
@@ -431,7 +444,8 @@ export default function OrderDetailPage() {
                 onClick={() => window.print()}
                 className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-sm transition flex items-center justify-center gap-1.5 shadow"
               >
-                <span>🖨</span> In Hóa Đơn (Print)
+                <Printer className="w-4 h-4" />
+                <span>In Hóa Đơn (Print)</span>
               </button>
               <button
                 onClick={() => setShowInvoice(false)}
@@ -449,7 +463,8 @@ export default function OrderDetailPage() {
           <div className="bg-white text-slate-900 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl relative">
             <div className="flex justify-between items-center pb-2 border-b">
               <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-                <span>⭐</span> Đánh giá đơn hàng #{order.orderCode}
+                <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
+                <span>Đánh giá đơn hàng #{order.orderCode}</span>
               </h3>
               <button
                 onClick={() => setShowReviewModal(false)}
@@ -461,7 +476,7 @@ export default function OrderDetailPage() {
 
             {reviewSuccess ? (
               <div className="text-center py-6 space-y-3">
-                <span className="text-4xl block">🎉</span>
+                <CheckCircle2 className="w-11 h-11 text-emerald-600 mx-auto" />
                 <p className="font-semibold text-emerald-700">{reviewSuccess}</p>
                 <button
                   onClick={() => setShowReviewModal(false)}

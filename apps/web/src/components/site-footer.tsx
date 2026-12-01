@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Clock, Mail, MapPin, Phone } from 'lucide-react';
 import { Logo } from './logo';
 import { SITE_CONFIG } from '../lib/site-config';
 
@@ -42,7 +43,7 @@ export function SiteFooter({ variant = 'full' }: SiteFooterProps) {
             {SITE_CONFIG.description}
           </p>
           <div className="pt-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-river-500/15 text-river-300 border border-river-500/30">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-river-500/15 text-river-300 border border-river-500/30">
               <span className="w-1.5 h-1.5 rounded-full bg-river-400 animate-pulse" />
               Đang mở cửa đón khách
             </span>
@@ -54,7 +55,7 @@ export function SiteFooter({ variant = 'full' }: SiteFooterProps) {
           <h4 className="font-serif text-sm tracking-wider uppercase text-amber-200/90 font-semibold">
             Khám phá
           </h4>
-          <ul className="space-y-2 text-xs sm:text-sm">
+          <ul className="space-y-2.5 text-xs sm:text-sm">
             <li>
               <Link href="/menu" className="hover:text-amber-300 transition">
                 Thực đơn miền Tây
@@ -83,22 +84,25 @@ export function SiteFooter({ variant = 'full' }: SiteFooterProps) {
           <h4 className="font-serif text-sm tracking-wider uppercase text-amber-200/90 font-semibold">
             Giờ phục vụ
           </h4>
-          <p className="text-xs sm:text-sm text-white/70">
-            {SITE_CONFIG.hours}
+          <p className="text-xs sm:text-sm text-white/70 flex items-center gap-2">
+            <Clock className="w-4 h-4 text-amber-400/80 shrink-0" />
+            <span>{SITE_CONFIG.hours}</span>
           </p>
-          <div className="pt-2 space-y-1.5 text-xs sm:text-sm">
+          <div className="pt-1.5 space-y-1.5 text-xs sm:text-sm">
             <p className="text-white/50 text-[11px] uppercase tracking-wider">
               Hotline tư vấn & đặt tiệc:
             </p>
             <a
               href={SITE_CONFIG.phoneHref}
-              className="text-amber-300 font-semibold hover:text-amber-200 transition inline-block text-base"
+              className="text-amber-300 font-semibold hover:text-amber-200 transition inline-flex items-center gap-2 text-base"
             >
-              📞 {SITE_CONFIG.phone}
+              <Phone className="w-4 h-4 shrink-0" />
+              <span>{SITE_CONFIG.phone}</span>
             </a>
           </div>
-          <p className="text-xs text-white/60">
-            📧 {SITE_CONFIG.email}
+          <p className="text-xs text-white/60 flex items-center gap-2">
+            <Mail className="w-3.5 h-3.5 text-amber-400/70 shrink-0" />
+            <span>{SITE_CONFIG.email}</span>
           </p>
         </div>
 
@@ -107,8 +111,9 @@ export function SiteFooter({ variant = 'full' }: SiteFooterProps) {
           <h4 className="font-serif text-sm tracking-wider uppercase text-amber-200/90 font-semibold">
             Địa chỉ nhà hàng
           </h4>
-          <p className="text-xs sm:text-sm text-white/70 leading-relaxed">
-            📍 {SITE_CONFIG.address}
+          <p className="text-xs sm:text-sm text-white/70 leading-relaxed flex items-start gap-2">
+            <MapPin className="w-4 h-4 text-amber-400/80 shrink-0 mt-0.5" />
+            <span>{SITE_CONFIG.address}</span>
           </p>
           <p className="text-xs text-white/50 italic">
             Gần bến Ninh Kiều, không gian sông nước thoáng mát, có bãi đậu xe ô tô thuận tiện.
@@ -130,4 +135,3 @@ export function SiteFooter({ variant = 'full' }: SiteFooterProps) {
     </footer>
   );
 }
-

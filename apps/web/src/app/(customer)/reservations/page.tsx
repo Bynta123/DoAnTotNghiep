@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { CalendarDays, ClipboardList, Clock } from 'lucide-react';
 import { StatusBadge } from '../../../components/status-badge';
 import { ConfirmDialog } from '../../../components/ui/confirm-dialog';
 import { useToast } from '../../../components/ui/toast';
@@ -149,7 +150,8 @@ export default function ReservationsPage() {
           {/* Form đặt bàn */}
           <div className="bg-white/[0.04] rounded-2xl p-6 md:p-8 shadow-2xl border border-white/10 backdrop-blur-md">
             <h2 className="text-xl font-serif font-semibold text-amber-100 mb-5 flex items-center gap-2.5">
-              <span>📅</span> Điền thông tin đặt bàn
+              <CalendarDays className="w-5 h-5 text-amber-400" />
+              <span>Điền thông tin đặt bàn</span>
             </h2>
 
             {error && (
@@ -264,7 +266,8 @@ export default function ReservationsPage() {
           {/* Lịch sử đặt bàn */}
           <div className="bg-white/[0.04] rounded-2xl p-6 md:p-8 shadow-2xl border border-white/10 backdrop-blur-md">
             <h2 className="text-xl font-serif font-semibold text-amber-100 mb-5 flex items-center gap-2.5">
-              <span>📋</span> Bàn đã đặt của bạn
+              <ClipboardList className="w-5 h-5 text-amber-400" />
+              <span>Bàn đã đặt của bạn</span>
             </h2>
 
             {loading ? (
@@ -298,11 +301,14 @@ export default function ReservationsPage() {
                         <StatusBadge type="reservation" status={res.status} />
                       </div>
 
-                      <p className="text-xs text-white/60 mb-1">
-                        ⏰ Thời gian:{' '}
-                        <strong className="text-amber-200">
-                          {formatDateTime(res.reservedAt || res.reservationTime || res.createdAt)}
-                        </strong>
+                      <p className="text-xs text-white/60 mb-1 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
+                        <span>
+                          Thời gian:{' '}
+                          <strong className="text-amber-200">
+                            {formatDateTime(res.reservedAt || res.reservationTime || res.createdAt)}
+                          </strong>
+                        </span>
                       </p>
 
                       {(res.tables?.length ?? 0) > 1 && (

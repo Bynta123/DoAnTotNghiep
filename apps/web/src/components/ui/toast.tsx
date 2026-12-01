@@ -1,6 +1,9 @@
 'use client';
 
 import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { LUXURY_EASE } from '../motion/PageTransition';
 
 export type ToastType = 'success' | 'error' | 'info';
 
@@ -56,39 +59,57 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         aria-live="polite"
         role="status"
       >
-        {toasts.map((t) => {
-          const typeStyles = {
-            success: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200 shadow-emerald-950/50',
-            error: 'bg-red-950/90 border-red-500/40 text-red-200 shadow-red-950/50',
-            info: 'bg-surface-raised/95 border-amber-500/40 text-amber-200 shadow-black/60',
-          }[t.type];
+        <AnimatePresence mode="popLayout">
+          {toasts.map((t) => {
+            const typeStyles = {
+              success:
+                'bg-emerald-950/90 border-emerald-500/40 text-emerald-100 shadow-emerald-950/50',
+              error:
+                'bg-red-950/90 border-red-500/40 text-red-100 shadow-red-950/50',
+              info:
+                'bg-surface-raised/95 border-amber-500/40 text-amber-100 shadow-black/60',
+            }[t.type];
 
-          const icon = {
-            success: '✅',
-            error: '⚠️',
-            info: '🌾',
-          }[t.type];
+            const Icon = {
+              success: CheckCircle2,
+              error: AlertTriangle,
+              info: Info,
+            }[t.type];
 
-          return (
-            <div
-              key={t.id}
-              className={`pointer-events-auto rounded-xl border p-3.5 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3 text-sm animate-fade-up ${typeStyles}`}
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="text-base shrink-0">{icon}</span>
-                <span className="font-medium text-xs sm:text-sm leading-snug">{t.message}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => removeToast(t.id)}
-                className="opacity-70 hover:opacity-100 p-1 text-xs"
-                aria-label="Đóng thông báo"
+            const iconColor = {
+              success: 'text-emerald-400',
+              error: 'text-red-400',
+              info: 'text-amber-400',
+            }[t.type];
+
+            return (
+              <motion.div
+                key={t.id}
+                layout
+                initial={{ opacity: 0, y: 16, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                transition={{ duration: 0.25, ease: LUXURY_EASE }}
+                className={`pointer-events-auto rounded-xl border p-3.5 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3 text-sm ${typeStyles}`}
               >
-                ✕
-              </button>
-            </div>
-          );
-        })}
+                <div className="flex items-center gap-2.5">
+                  <Icon className={`w-4 h-4 shrink-0 ${iconColor}`} />
+                  <span className="font-medium text-xs sm:text-sm leading-snug">
+                    {t.message}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeToast(t.id)}
+                  className="opacity-70 hover:opacity-100 p-1 rounded-lg hover:bg-white/10 transition"
+                  aria-label="Đóng thông báo"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </motion.div>
+            );
+          })}
+        </AnimatePresence>
       </div>
     </ToastContext.Provider>
   );
@@ -101,4 +122,3 @@ export function useToast() {
   }
   return context;
 }
-

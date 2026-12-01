@@ -5,13 +5,21 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Flame,
+  Sprout,
+  Star,
+  Utensils,
+  UtensilsCrossed,
+} from 'lucide-react';
 import { DishCard } from '../../../../components/dish-card';
 import { useAuth } from '../../../../context/auth-context';
 import { addToCart } from '../../../../lib/cart-api';
 import { fetchDishBySlug, fetchRelatedDishes } from '../../../../lib/menu-api';
 import { fetchDishReviews, type ReviewItem } from '../../../../lib/reviews-api';
 import type { Dish } from '../../../../lib/menu-types';
-import { formatVnd, resolveUploadUrl, spicyLabel } from '../../../../lib/format';
+import { formatVnd, resolveUploadUrl } from '../../../../lib/format';
 
 export default function DishDetailPage() {
   const params = useParams();
@@ -58,11 +66,12 @@ export default function DishDetailPage() {
 
   return (
     <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 pb-16">
-      <Link
+        <Link
           href="/menu"
           className="inline-flex items-center gap-1.5 text-amber-400/80 hover:text-amber-300 text-xs tracking-wider uppercase mb-6 transition"
         >
-          ← Quay lại thực đơn
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Quay lại thực đơn</span>
         </Link>
 
         {loading && (
@@ -88,7 +97,7 @@ export default function DishDetailPage() {
                   sizes="(max-width: 768px) 100vw, 896px"
                 />
               ) : (
-                <span aria-hidden>🍜</span>
+                <UtensilsCrossed aria-hidden className="w-16 h-16 text-amber-400/35" />
               )}
             </div>
 
@@ -103,9 +112,21 @@ export default function DishDetailPage() {
                     {dish.name}
                   </h1>
                 </div>
-                <span className="text-lg" title="Độ cay">
-                  {spicyLabel(dish.spicyLevel)}
-                </span>
+                {dish.spicyLevel > 0 ? (
+                  <span
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-orange-500/15 border border-orange-400/30 text-orange-300 text-xs font-semibold"
+                    title={`Độ cay cấp ${dish.spicyLevel}`}
+                  >
+                    {Array.from({ length: Math.min(dish.spicyLevel, 3) }).map((_, i) => (
+                      <Flame key={i} className="w-3.5 h-3.5 fill-orange-400 text-orange-400" />
+                    ))}
+                    <span className="ml-0.5">Cay cấp {dish.spicyLevel}</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/5 border border-white/10 text-white/60 text-xs">
+                    Không cay
+                  </span>
+                )}
               </div>
 
               <p className="font-serif text-3xl font-bold text-amber-400">
@@ -196,7 +217,8 @@ export default function DishDetailPage() {
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
               <div>
                 <h2 className="font-serif text-xl font-bold text-amber-100 flex items-center gap-2">
-                  <span>⭐</span> Đánh giá từ thực khách
+                  <Star className="w-5 h-5 fill-amber-400 text-amber-400" />
+                  <span>Đánh giá từ thực khách</span>
                 </h2>
                 <p className="text-xs text-white/50 mt-1">
                   Đánh giá thực tế từ khách hàng đã thưởng thức món này tại Hương Quê
@@ -204,23 +226,33 @@ export default function DishDetailPage() {
               </div>
 
               {reviews.length > 0 && (
-                <div className="flex items-center gap-2 bg-amber-500/15 px-4 py-2 rounded-xl border border-amber-500/30">
+                <div className="flex items-center gap-2.5 bg-amber-500/15 px-4 py-2 rounded-xl border border-amber-500/30">
                   <span className="text-amber-400 font-bold text-xl">
                     {(
                       reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length
                     ).toFixed(1)}
                   </span>
                   <div className="text-xs text-amber-200/90">
-                    <div>{'⭐'.repeat(Math.round(reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length))}</div>
-                    <div className="font-medium">{reviews.length} lượt đánh giá</div>
+                    <div className="flex items-center gap-0.5">
+                      {Array.from({
+                        length: Math.round(
+                          reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length,
+                        ),
+                      }).map((_, idx) => (
+                        <Star key={idx} className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                      ))}
+                    </div>
+                    <div className="font-medium mt-0.5">{reviews.length} lượt đánh giá</div>
                   </div>
                 </div>
               )}
             </div>
 
             {reviews.length === 0 ? (
-              <div className="text-center py-10 text-white/50 bg-white/[0.02] rounded-2xl border border-white/5">
-                <span className="text-3xl block mb-2">🍽️</span>
+              <div className="text-center py-10 text-white/50 bg-white/[0.02] rounded-2xl border border-white/5 flex flex-col items-center">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-400/20 flex items-center justify-center text-amber-300 mb-3">
+                  <Utensils className="w-5 h-5" />
+                </div>
                 <p className="text-sm font-serif">Chưa có đánh giá nào cho món ăn này.</p>
                 <p className="text-xs text-white/40 mt-1">
                   Đặt món ngay và chia sẻ cảm nhận của bạn sau khi thưởng thức nhé!
@@ -242,8 +274,10 @@ export default function DishDetailPage() {
                           <div className="text-sm font-semibold text-white">
                             {rev.user?.fullName || 'Khách hàng'}
                           </div>
-                          <div className="text-xs text-amber-400">
-                            {'⭐'.repeat(rev.rating)}
+                          <div className="flex items-center gap-0.5 mt-0.5">
+                            {Array.from({ length: rev.rating }).map((_, idx) => (
+                              <Star key={idx} className="w-3 h-3 fill-amber-400 text-amber-400" />
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -261,7 +295,8 @@ export default function DishDetailPage() {
                     {rev.adminReply && (
                       <div className="ml-11 mt-2 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs space-y-1">
                         <p className="font-semibold text-amber-300 flex items-center gap-1.5">
-                          <span>🌾</span> Phản hồi từ Hương Quê:
+                          <Sprout className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Phản hồi từ Hương Quê:</span>
                         </p>
                         <p className="text-white/80">{rev.adminReply}</p>
                       </div>
@@ -278,7 +313,8 @@ export default function DishDetailPage() {
           <section className="mt-12 space-y-4">
             <div className="flex items-center justify-between text-white">
               <h2 className="font-serif text-2xl font-bold flex items-center gap-2 text-amber-100">
-                <span>🍲</span> Thường được thưởng thức cùng
+                <UtensilsCrossed className="w-5 h-5 text-amber-400" />
+                <span>Thường được thưởng thức cùng</span>
               </h2>
               <span className="text-xs text-white/50">Gợi ý theo khẩu vị</span>
             </div>

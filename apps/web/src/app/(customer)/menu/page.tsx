@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Sparkles, UtensilsCrossed } from 'lucide-react';
 import { DishCard } from '../../../components/dish-card';
 import { useAuth } from '../../../context/auth-context';
 import {
@@ -244,7 +245,9 @@ export default function MenuPage() {
           <section className="mb-12 bg-white/[0.03] backdrop-blur-md rounded-2xl p-6 border border-amber-500/20">
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-3">
-                <span className="text-2xl">✨</span>
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+                  <Sparkles className="w-5 h-5" />
+                </div>
                 <div>
                   <h2 className="font-serif text-xl font-semibold text-amber-100">
                     {user ? 'Gợi ý khẩu vị dành riêng cho bạn' : 'Món ngon Hương Quê nổi bật'}
@@ -312,8 +315,10 @@ export default function MenuPage() {
           </>
         ) : (
           !error && (
-            <div className="text-center py-20 text-white/70 bg-white/[0.03] rounded-2xl border border-white/10">
-              <span className="text-4xl block mb-2">🍲</span>
+            <div className="text-center py-20 text-white/70 bg-white/[0.03] rounded-2xl border border-white/10 flex flex-col items-center">
+              <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-center text-amber-300 mb-3">
+                <UtensilsCrossed className="w-6 h-6" />
+              </div>
               <p className="text-lg font-serif">Chưa có món phù hợp bộ lọc</p>
               <p className="text-xs text-white/40 mt-1">
                 Thử xóa bộ lọc để xem toàn bộ thực đơn

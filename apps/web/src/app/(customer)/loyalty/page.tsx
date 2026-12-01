@@ -3,6 +3,18 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import {
+  Award,
+  Crown,
+  Gem,
+  Gift,
+  History,
+  Lightbulb,
+  Loader2,
+  Medal,
+  RefreshCw,
+  TrendingUp,
+} from 'lucide-react';
 import { useAuth } from '../../../context/auth-context';
 import { fetchApi } from '../../../lib/api-client';
 import { formatVnd } from '../../../lib/format';
@@ -48,13 +60,20 @@ const TIER_COLORS: Record<string, string> = {
   'Kim cương': 'from-sky-400 to-blue-600',
 };
 
-const TIER_ICONS: Record<string, string> = {
-  'Đồng': '🥉',
-  'Bạc': '🥈',
-  'Vàng': '🥇',
-  'Bạch kim': '💎',
-  'Kim cương': '💠',
-};
+function TierIcon({ name, className = 'w-6 h-6' }: { name?: string | null; className?: string }) {
+  switch (name) {
+    case 'Kim cương':
+    case 'Bạch kim':
+      return <Gem className={className} />;
+    case 'Vàng':
+      return <Crown className={className} />;
+    case 'Bạc':
+    case 'Đồng':
+      return <Medal className={className} />;
+    default:
+      return <Award className={className} />;
+  }
+}
 
 const TX_TYPE_LABEL: Record<string, string> = {
   EARN: '+ Tích điểm',
@@ -158,8 +177,9 @@ export default function LoyaltyPage() {
     <div className="max-w-3xl mx-auto w-full px-4 sm:px-6 py-8 pb-16 space-y-6">
       <div className="text-center mb-6">
           <p className="text-xs text-amber-400/80 tracking-[0.4em] uppercase mb-2">Đặc quyền hội viên</p>
-          <h1 className="text-3xl sm:text-4xl font-serif font-light text-white">
-            🎖️ Điểm Tích Lũy & Hạng Hội Viên
+          <h1 className="text-3xl sm:text-4xl font-serif font-light text-white inline-flex items-center justify-center gap-3">
+            <Award className="w-8 h-8 text-amber-400" />
+            <span>Điểm Tích Lũy & Hạng Hội Viên</span>
           </h1>
         </div>
 
@@ -169,8 +189,10 @@ export default function LoyaltyPage() {
             <div className="h-48 bg-white/5 rounded-2xl animate-pulse" />
           </div>
         ) : !loyalty ? (
-          <div className="bg-white/[0.04] rounded-2xl p-10 text-center text-white/60 border border-white/10">
-            <p className="text-5xl mb-3">🎁</p>
+          <div className="bg-white/[0.04] rounded-2xl p-10 text-center text-white/60 border border-white/10 flex flex-col items-center">
+            <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-center text-amber-300 mb-4">
+              <Gift className="w-7 h-7" />
+            </div>
             <p className="font-serif text-lg text-white">Bạn chưa có tài khoản tích điểm</p>
             <p className="text-xs text-white/50 mt-1">Hãy đặt món đầu tiên tại Hương Quê để bắt đầu tích lũy điểm thưởng!</p>
             <Link
@@ -189,10 +211,9 @@ export default function LoyaltyPage() {
                   <p className="text-xs font-semibold text-white/70 uppercase tracking-widest">
                     Hạng thành viên Hương Quê
                   </p>
-                  <h2 className="text-3xl font-serif font-bold mt-1.5 text-white">
-                    {currentTierName
-                      ? `${TIER_ICONS[currentTierName] || '🏅'} ${currentTierName}`
-                      : '🏅 Thành viên mới'}
+                  <h2 className="text-3xl font-serif font-bold mt-1.5 text-white flex items-center gap-2.5">
+                    <TierIcon name={currentTierName} className="w-7 h-7 text-amber-200" />
+                    <span>{currentTierName || 'Thành viên mới'}</span>
                   </h2>
                   {loyalty.tier && (
                     <p className="text-xs text-white/90 mt-2 bg-black/20 inline-block px-3 py-1 rounded-full border border-white/20">
@@ -218,8 +239,9 @@ export default function LoyaltyPage() {
                 <div className="mt-6">
                   <div className="flex justify-between text-xs text-white/80 mb-2 font-medium">
                     <span>{currentTierName || 'Thành viên'}</span>
-                    <span>
-                      {TIER_ICONS[nextTier.name] || '⬆️'} {nextTier.name} ({nextTier.minPoints.toLocaleString()} điểm)
+                    <span className="inline-flex items-center gap-1.5">
+                      <TrendingUp className="w-3.5 h-3.5 text-amber-200" />
+                      <span>{nextTier.name} ({nextTier.minPoints.toLocaleString()} điểm)</span>
                     </span>
                   </div>
                   <div className="w-full bg-black/30 rounded-full h-2.5 overflow-hidden border border-white/20">
@@ -270,7 +292,9 @@ export default function LoyaltyPage() {
                           : 'border-white/10 bg-white/5'
                       }`}
                     >
-                      <p className="text-2xl mb-1">{TIER_ICONS[tier.name] || '🏅'}</p>
+                      <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-300 mb-2.5">
+                        <TierIcon name={tier.name} className="w-4 h-4" />
+                      </div>
                       <p
                         className={`font-serif font-bold text-sm ${tier.name === currentTierName ? 'text-amber-300' : 'text-white'}`}
                       >
@@ -297,15 +321,26 @@ export default function LoyaltyPage() {
             <div className="bg-white/[0.04] rounded-2xl shadow-2xl p-6 border border-white/10">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <h2 className="font-serif font-semibold text-amber-100 text-base flex items-center gap-2">
-                  <span>📋</span> Lịch sử giao dịch điểm
+                  <History className="w-4 h-4 text-amber-400" />
+                  <span>Lịch sử giao dịch điểm</span>
                 </h2>
                 <button
                   type="button"
                   onClick={handleSync}
                   disabled={syncing}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold transition disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold transition disabled:opacity-50"
                 >
-                  {syncing ? '⏳ Đang quét đơn...' : '🔄 Quét & đồng bộ đơn cũ'}
+                  {syncing ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Đang quét đơn...</span>
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Quét & đồng bộ đơn cũ</span>
+                    </>
+                  )}
                 </button>
               </div>
               {syncMessage && (
@@ -358,7 +393,10 @@ export default function LoyaltyPage() {
 
             {/* Tip sử dụng */}
             <div className="bg-white/[0.02] rounded-2xl p-5 border border-white/10">
-              <h3 className="text-amber-200/90 font-serif font-semibold text-sm mb-2">💡 Quy chế tích điểm Hương Quê</h3>
+              <h3 className="text-amber-200/90 font-serif font-semibold text-sm mb-2 flex items-center gap-2">
+                <Lightbulb className="w-4 h-4 text-amber-400" />
+                <span>Quy chế tích điểm Hương Quê</span>
+              </h3>
               <ul className="text-white/60 text-xs space-y-1.5">
                 <li>• Mỗi 10.000đ chi tiêu = 1 điểm tích lũy</li>
                 <li>• Điểm được tự động cộng sau khi đơn hàng hoàn tất</li>

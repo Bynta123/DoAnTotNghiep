@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { Receipt } from 'lucide-react';
 import { StatusBadge } from '../../../components/status-badge';
 import { useAuth } from '../../../context/auth-context';
 import { formatVnd } from '../../../lib/format';
@@ -44,8 +45,10 @@ export default function MyOrdersPage() {
             <div className="h-24 bg-white/5 rounded-2xl animate-pulse" />
           </div>
         ) : orders.length === 0 ? (
-          <div className="text-center py-16 bg-white/[0.04] rounded-2xl border border-white/10">
-            <span className="text-5xl block mb-3">🧾</span>
+          <div className="text-center py-16 bg-white/[0.04] rounded-2xl border border-white/10 flex flex-col items-center">
+            <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-center text-amber-300 mb-4">
+              <Receipt className="w-7 h-7" />
+            </div>
             <p className="text-white/60 font-serif text-lg mb-4">Bạn chưa có đơn hàng nào tại Hương Quê</p>
             <Link
               href="/menu"

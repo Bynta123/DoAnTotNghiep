@@ -24,6 +24,14 @@ export interface CartResponse {
   itemCount: number;
 }
 
+export function notifyCartUpdated(itemCount?: number) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('cart:updated', { detail: { itemCount } }),
+    );
+  }
+}
+
 export async function fetchCart(): Promise<CartResponse> {
   return fetchApi<CartResponse>('/cart');
 }
@@ -34,22 +42,30 @@ export async function addToCart(data: {
   quantity?: number;
   note?: string;
 }): Promise<CartResponse> {
-  return fetchApi<CartResponse>('/cart/items', {
+  const res = await fetchApi<CartResponse>('/cart/items', {
     method: 'POST',
     body: JSON.stringify(data),
   });
+  notifyCartUpdated(res?.itemCount);
+  return res;
 }
 
 export async function updateCartItem(
   id: string,
   data: { quantity?: number; note?: string },
 ): Promise<CartResponse> {
-  return fetchApi<CartResponse>(`/cart/items/${id}`, {
+  const res = await fetchApi<CartResponse>(`/cart/items/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(data),
   });
+  notifyCartUpdated(res?.itemCount);
+  return res;
 }
 
 export async function removeCartItem(id: string): Promise<CartResponse> {
-  return fetchApi<CartResponse>(`/cart/items/${id}`, { method: 'DELETE' });
+  const res = await fetchApi<CartResponse>(`/cart/items/${id}`, {
+    method: 'DELETE',
+  });
+  notifyCartUpdated(res?.itemCount);
+  return res;
 }

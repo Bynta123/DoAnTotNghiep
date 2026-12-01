@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import { AlertTriangle, HelpCircle } from 'lucide-react';
 import { Button } from './button';
 
 export interface ConfirmDialogProps {
@@ -57,9 +58,17 @@ export function ConfirmDialog({
         <div className="space-y-2">
           <h3
             id="confirm-dialog-title"
-            className="font-serif text-lg sm:text-xl font-bold text-white flex items-center gap-2"
+            className="font-serif text-lg sm:text-xl font-bold text-white flex items-center gap-2.5"
           >
-            <span>{variant === 'danger' ? '⚠️' : '❓'}</span>
+            {variant === 'danger' ? (
+              <span className="w-8 h-8 rounded-full bg-red-500/15 border border-red-500/30 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-4 h-4 text-red-400" />
+              </span>
+            ) : (
+              <span className="w-8 h-8 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+                <HelpCircle className="w-4 h-4 text-amber-400" />
+              </span>
+            )}
             <span>{title}</span>
           </h3>
           <p className="text-sm text-white/70 leading-relaxed">{message}</p>
@@ -89,4 +98,3 @@ export function ConfirmDialog({
     </div>
   );
 }
-
