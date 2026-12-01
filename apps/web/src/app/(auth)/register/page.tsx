@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import React, { useState } from 'react';
+import { GoogleAuthButton } from '../../../components/google-auth-button';
 import { Logo } from '../../../components/logo';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
@@ -148,6 +149,16 @@ export default function RegisterPage() {
           {loading ? 'Đang tạo tài khoản...' : 'Đăng ký ngay'}
         </Button>
       </form>
+
+      <div className="my-5 flex items-center gap-3">
+        <div className="h-px flex-1 bg-white/10" />
+        <span className="text-[11px] uppercase tracking-widest text-white/40">
+          hoặc
+        </span>
+        <div className="h-px flex-1 bg-white/10" />
+      </div>
+
+      <GoogleAuthButton label="Đăng ký nhanh với Google" disabled={loading} />
 
       <div className="mt-8 text-center text-xs text-white/50 border-t border-white/10 pt-5">
         Đã có tài khoản?{' '}

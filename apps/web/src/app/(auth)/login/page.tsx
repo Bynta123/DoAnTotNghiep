@@ -2,11 +2,19 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { GoogleAuthButton } from '../../../components/google-auth-button';
 import { Logo } from '../../../components/logo';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
 import { useAuth } from '../../../context/auth-context';
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  google_cancelled: 'Bạn đã hủy đăng nhập bằng Google.',
+  account_locked: 'Tài khoản của bạn hiện đang bị khóa. Vui lòng liên hệ quản trị viên.',
+  google_not_configured: 'Tính năng đăng nhập Google chưa được cấu hình trên máy chủ.',
+  google_failed: 'Đăng nhập bằng Google không thành công. Vui lòng thử lại.',
+};
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,6 +23,18 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const errCode = params.get('error');
+    if (errCode) {
+      setError(
+        OAUTH_ERROR_MESSAGES[errCode] ||
+          'Đăng nhập bằng Google thất bại, vui lòng thử lại.',
+      );
+      window.history.replaceState({}, '', '/login');
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,6 +117,16 @@ export default function LoginPage() {
           {loading ? 'Đang xác thực...' : 'Đăng nhập'}
         </Button>
       </form>
+
+      <div className="my-5 flex items-center gap-3">
+        <div className="h-px flex-1 bg-white/10" />
+        <span className="text-[11px] uppercase tracking-widest text-white/40">
+          hoặc
+        </span>
+        <div className="h-px flex-1 bg-white/10" />
+      </div>
+
+      <GoogleAuthButton disabled={loading} />
 
       <div className="mt-8 text-center text-xs text-white/50 border-t border-white/10 pt-5">
         Chưa có tài khoản?{' '}

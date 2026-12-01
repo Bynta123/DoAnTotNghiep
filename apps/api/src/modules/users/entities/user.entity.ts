@@ -13,10 +13,16 @@ export class User extends BaseEntity {
 
   /**
    * Lưu ý: select: false để tránh lộ mật khẩu trong các truy vấn thông thường.
-   * Khi cần lấy mật khẩu để verify đăng nhập, dùng query builder .addSelect('user.passwordHash')
+   * Nullable để hỗ trợ tài khoản đăng ký/đăng nhập bằng Google OAuth.
    */
-  @Column({ name: 'password_hash', type: 'varchar', length: 255, select: false })
-  passwordHash: string;
+  @Column({ name: 'password_hash', type: 'varchar', length: 255, nullable: true, select: false })
+  passwordHash: string | null;
+
+  @Column({ name: 'google_id', type: 'varchar', length: 255, nullable: true, unique: true })
+  googleId: string | null;
+
+  @Column({ name: 'avatar_url', type: 'varchar', length: 500, nullable: true })
+  avatarUrl: string | null;
 
   @Column({ name: 'full_name', type: 'varchar', length: 100 })
   fullName: string;
