@@ -27,7 +27,7 @@ export default function HomePage() {
           <div
             className="absolute inset-0 bg-cover bg-center"
             style={{
-              backgroundImage: `url('https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1920&q=80')`,
+              backgroundImage: `url('https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117097/amthuc/dishes/hero-restaurant.jpg')`,
             }}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-surface-base via-surface-base/60 to-surface-base/20" />
@@ -184,7 +184,7 @@ export default function HomePage() {
               <div
                 className="w-full h-full bg-cover bg-center transition-transform duration-700 hover:scale-105"
                 style={{
-                  backgroundImage: `url('https://images.unsplash.com/photo-1544025162-d76694265947?w=1000&q=80')`,
+                  backgroundImage: `url('https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117100/amthuc/dishes/mekong-floating-market.jpg')`,
                 }}
               />
             </div>

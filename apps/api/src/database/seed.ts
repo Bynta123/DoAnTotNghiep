@@ -4,6 +4,7 @@ import { AppDataSource } from './data-source';
 import { slugify } from '../common/utils/slugify.util';
 import { Category } from '../modules/categories/entities/category.entity';
 import { Dish } from '../modules/menu/entities/dish.entity';
+import { DishImage } from '../modules/menu/entities/dish-image.entity';
 import { Region } from '../modules/menu/entities/region.entity';
 import { User } from '../modules/users/entities/user.entity';
 import { Address } from '../modules/users/entities/address.entity';
@@ -108,6 +109,30 @@ async function seedMenuData() {
   const categoryRepo = AppDataSource.getRepository(Category);
   const regionRepo = AppDataSource.getRepository(Region);
   const dishRepo = AppDataSource.getRepository(Dish);
+  const dishImageRepo = AppDataSource.getRepository(DishImage);
+
+  const DISH_IMAGE_URLS: Record<string, string> = {
+    'bun-mam-can-tho':
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117091/amthuc/dishes/bun-mam-can-tho.jpg',
+    'lau-mam-bac-lieu':
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117099/amthuc/dishes/lau-mam-bac-lieu.jpg',
+    'banh-xeo-mien-tay':
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117090/amthuc/dishes/banh-xeo-mien-tay.jpg',
+    'ca-loc-nuong-trui':
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117093/amthuc/dishes/ca-loc-nuong-trui.jpg',
+    'bun-nuoc-leo-soc-trang':
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117092/amthuc/dishes/bun-nuoc-leo-soc-trang.jpg',
+    'goi-sau-dai':
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117095/amthuc/dishes/goi-sau-dai.jpg',
+    'che-buoi':
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117094/amthuc/dishes/che-buoi.jpg',
+    'nuoc-mia-sa':
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117101/amthuc/dishes/nuoc-mia-sa.jpg',
+    'lau-ca-linh-bong-dien-dien':
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117098/amthuc/dishes/lau-ca-linh-bong-dien-dien.jpg',
+    'banh-tet-la-cam':
+      'https://res.cloudinary.com/qwwkcrgf/image/upload/v1796117089/amthuc/dishes/banh-tet-la-cam.jpg',
+  };
 
   const categoriesSeed = [
     { name: 'Món nước', slug: 'mon-nuoc', sortOrder: 1 },
@@ -263,35 +288,56 @@ async function seedMenuData() {
     },
   ];
 
-  console.log('🥘 Đang seed món ăn...');
+  console.log('🥘 Đang seed món ăn & hình ảnh...');
   for (const row of dishesSeed) {
     const slug = slugify(row.name);
-    const existing = await dishRepo.findOne({ where: { slug } });
-    if (existing) {
-      continue;
+    let dish = await dishRepo.findOne({ where: { slug } });
+
+    if (!dish) {
+      const category = categoryBySlug.get(row.categorySlug);
+      const region = regionByName.get(row.regionName);
+      if (!category) {
+        continue;
+      }
+
+      dish = await dishRepo.save(
+        dishRepo.create({
+          name: row.name,
+          slug,
+          categoryId: category.id,
+          regionId: region?.id ?? null,
+          price: row.price,
+          spicyLevel: row.spicyLevel,
+          tasteTags: row.tasteTags,
+          description: row.description,
+          isAvailable: true,
+          isActive: true,
+          soldCount: row.soldCount,
+        }),
+      );
+      console.log(`  + Món: ${row.name}`);
     }
 
-    const category = categoryBySlug.get(row.categorySlug);
-    const region = regionByName.get(row.regionName);
-    if (!category) {
-      continue;
+    const imageUrl = DISH_IMAGE_URLS[slug];
+    if (imageUrl) {
+      const existingImg = await dishImageRepo.findOne({
+        where: { dishId: dish.id, isPrimary: true },
+      });
+      if (!existingImg) {
+        await dishImageRepo.save(
+          dishImageRepo.create({
+            dishId: dish.id,
+            url: imageUrl,
+            isPrimary: true,
+          }),
+        );
+        console.log(`    + Ảnh chính: ${slug}`);
+      } else if (existingImg.url !== imageUrl) {
+        existingImg.url = imageUrl;
+        await dishImageRepo.save(existingImg);
+        console.log(`    ~ Cập nhật ảnh chính: ${slug}`);
+      }
     }
-
-    const dish = dishRepo.create({
-      name: row.name,
-      slug,
-      categoryId: category.id,
-      regionId: region?.id ?? null,
-      price: row.price,
-      spicyLevel: row.spicyLevel,
-      tasteTags: row.tasteTags,
-      description: row.description,
-      isAvailable: true,
-      isActive: true,
-      soldCount: row.soldCount,
-    });
-    await dishRepo.save(dish);
-    console.log(`  + Món: ${row.name}`);
   }
 }
 

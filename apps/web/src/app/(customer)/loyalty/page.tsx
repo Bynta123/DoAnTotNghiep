@@ -17,7 +17,8 @@ interface LoyaltyAccount {
     id: string;
     name: string;
     minPoints: number;
-    discountPercent: number;
+    earnRate?: number;
+    discountPercent?: number;
   } | null;
 }
 
@@ -25,8 +26,9 @@ interface PointTransaction {
   id: string;
   type: 'EARN' | 'REDEEM' | 'EXPIRE' | 'ADJUST';
   points: number;
-  balanceAfter: number;
-  description: string;
+  balanceAfter?: number | null;
+  description?: string | null;
+  order?: { orderCode?: string } | null;
   createdAt: string;
 }
 
@@ -34,7 +36,8 @@ interface MembershipTier {
   id: string;
   name: string;
   minPoints: number;
-  discountPercent: number;
+  earnRate?: number;
+  discountPercent?: number;
 }
 
 const TIER_COLORS: Record<string, string> = {
@@ -75,26 +78,58 @@ export default function LoyaltyPage() {
   const [history, setHistory] = useState<PointTransaction[]>([]);
   const [tiers, setTiers] = useState<MembershipTier[]>([]);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isLoading && !user) router.push('/login');
   }, [user, isLoading, router]);
 
+  const loadLoyalty = async () => {
+    try {
+      // Gọi /loyalty/me trước để backend tự đồng bộ điểm từ các đơn COMPLETED cũ
+      const acc = await fetchApi<LoyaltyAccount>('/loyalty/me');
+      const [hist, t] = await Promise.all([
+        fetchApi<PointTransaction[]>('/loyalty/history'),
+        fetchApi<MembershipTier[]>('/loyalty/tiers').catch(() => []),
+      ]);
+      setLoyalty(acc);
+      setHistory(hist);
+      setTiers(t);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!user) return;
-    Promise.all([
-      fetchApi<LoyaltyAccount>('/loyalty/me'),
-      fetchApi<PointTransaction[]>('/loyalty/history'),
-      fetchApi<MembershipTier[]>('/loyalty/tiers').catch(() => []),
-    ])
-      .then(([acc, hist, t]) => {
-        setLoyalty(acc);
-        setHistory(hist);
-        setTiers(t);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    loadLoyalty();
   }, [user]);
+
+  const handleSync = async () => {
+    setSyncing(true);
+    setSyncMessage(null);
+    try {
+      const res = await fetchApi<{ processedOrders: number; totalPointsAwarded: number }>(
+        '/loyalty/sync',
+        { method: 'POST' },
+      );
+      if (res.processedOrders > 0) {
+        setSyncMessage(
+          `Đã đồng bộ ${res.processedOrders} đơn hàng và cộng thêm ${res.totalPointsAwarded.toLocaleString('vi-VN')} điểm!`,
+        );
+      } else {
+        setSyncMessage('Tất cả đơn hàng hoàn tất của bạn đều đã được tích điểm.');
+      }
+      await loadLoyalty();
+    } catch {
+      setSyncMessage('Không thể đồng bộ điểm lúc này.');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   if (isLoading || !user) return null;
 
@@ -161,7 +196,11 @@ export default function LoyaltyPage() {
                   </h2>
                   {loyalty.tier && (
                     <p className="text-xs text-white/90 mt-2 bg-black/20 inline-block px-3 py-1 rounded-full border border-white/20">
-                      Đặc quyền: Giảm <strong className="text-amber-300 font-bold">{loyalty.tier.discountPercent}%</strong> mỗi đơn hàng
+                      {loyalty.tier.discountPercent != null ? (
+                        <>Đặc quyền: Giảm <strong className="text-amber-300 font-bold">{loyalty.tier.discountPercent}%</strong> mỗi đơn hàng</>
+                      ) : (
+                        <>Tích <strong className="text-amber-300 font-bold">{Math.max(1, Math.round(Number(loyalty.tier.earnRate ?? 0.0001) * 10000))}</strong> điểm / 10.000đ</>
+                      )}
                     </p>
                   )}
                 </div>
@@ -241,10 +280,12 @@ export default function LoyaltyPage() {
                         )}
                       </p>
                       <p className="text-xs text-white/50 mt-1">
-                        Từ {tier.minPoints.toLocaleString()} điểm
+                        Từ {(tier.minPoints ?? 0).toLocaleString('vi-VN')} điểm
                       </p>
                       <p className="text-xs font-semibold text-emerald-400 mt-1">
-                        Giảm {tier.discountPercent}% mỗi đơn
+                        {tier.discountPercent != null
+                          ? `Giảm ${tier.discountPercent}% mỗi đơn`
+                          : `Tích ${Math.max(1, Math.round(Number(tier.earnRate ?? 0.0001) * 10000))} điểm / 10k`}
                       </p>
                     </div>
                   ))}
@@ -254,37 +295,63 @@ export default function LoyaltyPage() {
 
             {/* Lịch sử điểm */}
             <div className="bg-white/[0.04] rounded-2xl shadow-2xl p-6 border border-white/10">
-              <h2 className="font-serif font-semibold text-amber-100 mb-4 text-base flex items-center gap-2">
-                <span>📋</span> Lịch sử giao dịch điểm
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="font-serif font-semibold text-amber-100 text-base flex items-center gap-2">
+                  <span>📋</span> Lịch sử giao dịch điểm
+                </h2>
+                <button
+                  type="button"
+                  onClick={handleSync}
+                  disabled={syncing}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold transition disabled:opacity-50"
+                >
+                  {syncing ? '⏳ Đang quét đơn...' : '🔄 Quét & đồng bộ đơn cũ'}
+                </button>
+              </div>
+              {syncMessage && (
+                <p className="mb-3 text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2">
+                  {syncMessage}
+                </p>
+              )}
               {history.length === 0 ? (
                 <p className="text-white/40 text-center py-8 text-sm">
                   Chưa có giao dịch điểm nào
                 </p>
               ) : (
                 <div className="divide-y divide-white/5">
-                  {history.map((tx) => (
-                    <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <p className={`font-semibold text-xs ${TX_TYPE_COLOR[tx.type]}`}>
-                          {TX_TYPE_LABEL[tx.type]}
-                          <span className={`ml-1 font-bold ${TX_TYPE_COLOR[tx.type]}`}>
-                            {tx.type === 'EARN' ? '+' : ''}
-                            {tx.points.toLocaleString()} điểm
-                          </span>
-                        </p>
-                        <p className="text-xs text-white/50 truncate mt-0.5">{tx.description}</p>
+                  {history.map((tx) => {
+                    const pts = Number(tx.points ?? 0);
+                    const label = TX_TYPE_LABEL[tx.type] ?? tx.type;
+                    const color = TX_TYPE_COLOR[tx.type] ?? 'text-white/80';
+                    const desc =
+                      tx.description ||
+                      (tx.order?.orderCode
+                        ? `Đơn hàng #${tx.order.orderCode}`
+                        : 'Giao dịch điểm thưởng');
+                    return (
+                      <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
+                        <div className="flex-1 min-w-0">
+                          <p className={`font-semibold text-xs ${color}`}>
+                            {label}
+                            <span className={`ml-1 font-bold ${color}`}>
+                              {pts > 0 ? `+${pts.toLocaleString('vi-VN')}` : pts.toLocaleString('vi-VN')} điểm
+                            </span>
+                          </p>
+                          <p className="text-xs text-white/50 truncate mt-0.5">{desc}</p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          {tx.balanceAfter != null && (
+                            <p className="text-xs font-bold text-white/80">
+                              {Number(tx.balanceAfter).toLocaleString('vi-VN')} điểm
+                            </p>
+                          )}
+                          <p className="text-[11px] text-white/40">
+                            {new Date(tx.createdAt).toLocaleDateString('vi-VN')}
+                          </p>
+                        </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-xs font-bold text-white/80">
-                          {tx.balanceAfter.toLocaleString()} điểm
-                        </p>
-                        <p className="text-[11px] text-white/40">
-                          {new Date(tx.createdAt).toLocaleDateString('vi-VN')}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
