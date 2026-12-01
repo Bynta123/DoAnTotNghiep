@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { Review, ReviewStatus } from './review.entity';
 import { Order, OrderStatus } from '../orders/order.entity';
 import {
@@ -48,7 +48,7 @@ export class ReviewsService {
       where: {
         userId,
         orderId: dto.orderId,
-        ...(dto.dishId ? { dishId: dto.dishId } : {}),
+        dishId: dto.dishId ? dto.dishId : IsNull(),
       },
     });
     if (existing) throw new BadRequestException('Bạn đã đánh giá rồi');
@@ -74,21 +74,29 @@ export class ReviewsService {
     });
   }
 
+  /** Chuẩn hóa trạng thái từ client (hỗ trợ cả alias APPROVED/REJECTED) */
+  private normalizeStatus(status?: ReviewStatus | string): ReviewStatus | undefined {
+    if (!status) return undefined;
+    const upper = String(status).trim().toUpperCase();
+    if (!upper || upper === 'ALL') return undefined;
+    if (upper === 'APPROVED' || upper === ReviewStatus.VISIBLE) {
+      return ReviewStatus.VISIBLE;
+    }
+    if (upper === 'REJECTED' || upper === ReviewStatus.HIDDEN) {
+      return ReviewStatus.HIDDEN;
+    }
+    if (upper === ReviewStatus.PENDING) {
+      return ReviewStatus.PENDING;
+    }
+    throw new BadRequestException(`Trạng thái đánh giá không hợp lệ: ${status}`);
+  }
+
   /** Admin kiểm duyệt */
   async moderate(reviewId: string, status: ReviewStatus | string) {
     const review = await this.reviewRepo.findOne({ where: { id: reviewId } });
     if (!review) throw new NotFoundException('Không tìm thấy đánh giá');
 
-    let finalStatus: ReviewStatus = ReviewStatus.VISIBLE;
-    if (status === 'APPROVED' || status === ReviewStatus.VISIBLE) {
-      finalStatus = ReviewStatus.VISIBLE;
-    } else if (status === 'REJECTED' || status === ReviewStatus.HIDDEN) {
-      finalStatus = ReviewStatus.HIDDEN;
-    } else if (status === ReviewStatus.PENDING) {
-      finalStatus = ReviewStatus.PENDING;
-    }
-
-    review.status = finalStatus;
+    review.status = this.normalizeStatus(status) ?? ReviewStatus.VISIBLE;
     return this.reviewRepo.save(review);
   }
 
@@ -102,9 +110,10 @@ export class ReviewsService {
   }
 
   /** Admin xem tất cả (phân trang) */
-  async findAll(status?: ReviewStatus) {
+  async findAll(status?: ReviewStatus | string) {
+    const normalized = this.normalizeStatus(status);
     return this.reviewRepo.find({
-      where: status ? { status } : {},
+      where: normalized ? { status: normalized } : {},
       relations: ['user', 'dish'],
       order: { createdAt: 'DESC' },
       take: 100,
