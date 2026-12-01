@@ -23,7 +23,7 @@ import { ReviewStatus } from './review.entity';
 export class ReviewsController {
   constructor(private readonly reviewsService: ReviewsService) {}
 
-  @Roles(UserRole.CUSTOMER)
+  @Roles(UserRole.CUSTOMER, UserRole.ADMIN)
   @Post()
   create(
     @CurrentUser('sub') userId: string,
@@ -40,7 +40,7 @@ export class ReviewsController {
 
   @Roles(UserRole.ADMIN)
   @Get('admin/all')
-  findAll(@Query('status') status?: ReviewStatus) {
+  findAll(@Query('status') status?: string) {
     return this.reviewsService.findAll(status);
   }
 
@@ -48,7 +48,7 @@ export class ReviewsController {
   @Patch('admin/:id/moderate')
   moderate(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body('status') status: ReviewStatus,
+    @Body('status') status: ReviewStatus | string,
   ) {
     return this.reviewsService.moderate(id, status);
   }

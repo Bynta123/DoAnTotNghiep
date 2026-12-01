@@ -19,12 +19,14 @@ import { REVIEW_STATUS_LABEL } from '../../../lib/status';
 
 interface Review {
   id: string;
-  dishId: string;
-  dish?: { name: string };
-  customerId: string;
-  customer?: { fullName: string; email?: string };
+  dishId: string | null;
+  dish?: { name: string } | null;
+  userId?: string;
+  customerId?: string;
+  user?: { fullName: string; email?: string } | null;
+  customer?: { fullName: string; email?: string } | null;
   rating: number;
-  comment: string;
+  comment: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'VISIBLE' | 'HIDDEN';
   adminReply: string | null;
   createdAt: string;
@@ -44,7 +46,7 @@ export default function AdminReviewsPage() {
 
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filterStatus, setFilterStatus] = useState<string>('PENDING');
+  const [filterStatus, setFilterStatus] = useState<'PENDING' | 'VISIBLE' | 'HIDDEN' | 'ALL'>('PENDING');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -64,9 +66,12 @@ export default function AdminReviewsPage() {
       const data = await fetchApi<Review[]>(
         `/reviews/admin/all${filterStatus !== 'ALL' ? `?status=${filterStatus}` : ''}`,
       );
-      setReviews(data);
-    } catch {
-      // ignore
+      setReviews(Array.isArray(data) ? data : []);
+    } catch (err) {
+      appToast.error(
+        err instanceof Error ? err.message : 'Không thể tải danh sách đánh giá',
+      );
+      setReviews([]);
     } finally {
       setLoading(false);
     }
@@ -78,14 +83,14 @@ export default function AdminReviewsPage() {
 
   if (isLoading || !user || user.role !== 'ADMIN') return null;
 
-  const handleModerate = async (id: string, status: 'APPROVED' | 'REJECTED') => {
+  const handleModerate = async (id: string, status: 'VISIBLE' | 'HIDDEN') => {
     setActionLoading(id + status);
     try {
       await fetchApi(`/reviews/admin/${id}/moderate`, {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
-      showToast(status === 'APPROVED' ? 'Đã duyệt đánh giá' : 'Đã từ chối đánh giá');
+      showToast(status === 'VISIBLE' ? 'Đã duyệt hiển thị đánh giá' : 'Đã ẩn / từ chối đánh giá');
       await load();
     } catch (err: unknown) {
       appToast.error(
@@ -148,12 +153,14 @@ export default function AdminReviewsPage() {
 
       {/* Status tabs */}
       <div className="bg-white p-2 rounded-2xl shadow-xs border border-slate-200/80 flex flex-wrap gap-1 w-fit">
-        {[
-          { key: 'PENDING', label: 'Chờ duyệt' },
-          { key: 'APPROVED', label: 'Đã duyệt' },
-          { key: 'REJECTED', label: 'Đã từ chối' },
-          { key: 'ALL', label: 'Tất cả' },
-        ].map((tab) => {
+        {(
+          [
+            { key: 'PENDING', label: 'Chờ duyệt' },
+            { key: 'VISIBLE', label: 'Đã duyệt' },
+            { key: 'HIDDEN', label: 'Đã ẩn / Từ chối' },
+            { key: 'ALL', label: 'Tất cả' },
+          ] as const
+        ).map((tab) => {
           const active = filterStatus === tab.key;
           return (
             <button
@@ -191,112 +198,137 @@ export default function AdminReviewsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {reviews.map((review) => (
-            <article
-              key={review.id}
-              className={`bg-white rounded-2xl shadow-xs border p-5 space-y-3.5 transition hover:shadow-md ${
-                review.status === 'PENDING' ? 'border-amber-300' : 'border-slate-200/80'
-              }`}
-            >
-              <div className="flex justify-between items-start gap-3">
-                <div>
-                  <p className="font-bold text-slate-900">
-                    {review.dish?.name || 'Đánh giá chung'}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {review.customer?.fullName || 'Khách hàng'} ·{' '}
-                    <span className="tabular-nums">{formatDateTime(review.createdAt)}</span>
-                  </p>
-                </div>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border shrink-0 ${REVIEW_STATUS_LIGHT[review.status]}`}
-                >
-                  {REVIEW_STATUS_LABEL[review.status] || review.status}
-                </span>
-              </div>
+          {reviews.map((review) => {
+            const reviewerName =
+              review.user?.fullName || review.customer?.fullName || 'Khách hàng';
+            const isApproved =
+              review.status === 'VISIBLE' || review.status === 'APPROVED';
+            const isHidden =
+              review.status === 'HIDDEN' || review.status === 'REJECTED';
 
-              {/* Rating */}
-              <div className="flex items-center gap-1">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <Star
-                    key={star}
-                    className={`w-4 h-4 ${
-                      star <= review.rating
-                        ? 'fill-amber-400 text-amber-400'
-                        : 'text-slate-200'
-                    }`}
-                  />
-                ))}
-                <span className="text-xs font-semibold text-slate-500 ml-1.5 tabular-nums">
-                  {review.rating}/5
-                </span>
-              </div>
-
-              {/* Comment */}
-              <p className="text-sm text-slate-700 bg-slate-50 border border-slate-100 p-3.5 rounded-xl leading-relaxed">
-                &ldquo;{review.comment}&rdquo;
-              </p>
-
-              {/* Admin reply */}
-              {review.adminReply && (
-                <div className="text-xs text-emerald-900 bg-emerald-50 p-3 rounded-xl border border-emerald-200/80 flex items-start gap-2">
-                  <MessageSquare className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+            return (
+              <article
+                key={review.id}
+                className={`bg-white rounded-2xl shadow-xs border p-5 space-y-3.5 transition hover:shadow-md ${
+                  review.status === 'PENDING' ? 'border-amber-300' : 'border-slate-200/80'
+                }`}
+              >
+                <div className="flex justify-between items-start gap-3">
                   <div>
-                    <span className="font-semibold">Phản hồi Hương Quê: </span>
-                    {review.adminReply}
+                    <p className="font-bold text-slate-900">
+                      {review.dish?.name || 'Đánh giá toàn đơn & phục vụ'}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {reviewerName} ·{' '}
+                      <span className="tabular-nums">{formatDateTime(review.createdAt)}</span>
+                    </p>
                   </div>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border shrink-0 ${REVIEW_STATUS_LIGHT[review.status]}`}
+                  >
+                    {REVIEW_STATUS_LABEL[review.status] || review.status}
+                  </span>
                 </div>
-              )}
 
-              {/* Actions */}
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
-                {review.status === 'PENDING' && (
-                  <>
+                {/* Rating */}
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <Star
+                      key={star}
+                      className={`w-4 h-4 ${
+                        star <= review.rating
+                          ? 'fill-amber-400 text-amber-400'
+                          : 'text-slate-200'
+                      }`}
+                    />
+                  ))}
+                  <span className="text-xs font-semibold text-slate-500 ml-1.5 tabular-nums">
+                    {review.rating}/5
+                  </span>
+                </div>
+
+                {/* Comment */}
+                {review.comment ? (
+                  <p className="text-sm text-slate-700 bg-slate-50 border border-slate-100 p-3.5 rounded-xl leading-relaxed">
+                    &ldquo;{review.comment}&rdquo;
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-400 italic">Khách hàng không để lại bình luận</p>
+                )}
+
+                {/* Admin reply */}
+                {review.adminReply && (
+                  <div className="text-xs text-emerald-900 bg-emerald-50 p-3 rounded-xl border border-emerald-200/80 flex items-start gap-2">
+                    <MessageSquare className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-semibold">Phản hồi Hương Quê: </span>
+                      {review.adminReply}
+                    </div>
+                  </div>
+                )}
+
+                {/* Actions */}
+                <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+                  {review.status === 'PENDING' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleModerate(review.id, 'VISIBLE')}
+                        disabled={actionLoading === review.id + 'VISIBLE'}
+                        className="flex-1 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl transition disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Duyệt hiển thị</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleModerate(review.id, 'HIDDEN')}
+                        disabled={actionLoading === review.id + 'HIDDEN'}
+                        className="flex-1 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-xl transition inline-flex items-center justify-center gap-1.5"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Ẩn / Từ chối</span>
+                      </button>
+                    </>
+                  )}
+                  {isApproved && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplyModal(review);
+                          setReplyText(review.adminReply || '');
+                        }}
+                        className="flex-1 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold rounded-xl transition inline-flex items-center justify-center gap-1.5"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>{review.adminReply ? 'Sửa phản hồi' : 'Phản hồi khách'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleModerate(review.id, 'HIDDEN')}
+                        disabled={actionLoading === review.id + 'HIDDEN'}
+                        className="py-2 px-3.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold rounded-xl transition disabled:opacity-50"
+                      >
+                        Ẩn đánh giá
+                      </button>
+                    </>
+                  )}
+                  {isHidden && (
                     <button
                       type="button"
-                      onClick={() => handleModerate(review.id, 'APPROVED')}
-                      disabled={actionLoading === review.id + 'APPROVED'}
-                      className="flex-1 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl transition disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+                      onClick={() => handleModerate(review.id, 'VISIBLE')}
+                      disabled={actionLoading === review.id + 'VISIBLE'}
+                      className="flex-1 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold rounded-xl transition disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
                     >
                       <Check className="w-3.5 h-3.5" />
-                      <span>Duyệt hiển thị</span>
+                      <span>Khôi phục hiển thị</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleModerate(review.id, 'REJECTED')}
-                      disabled={actionLoading === review.id + 'REJECTED'}
-                      className="flex-1 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-xl transition inline-flex items-center justify-center gap-1.5"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Từ chối</span>
-                    </button>
-                  </>
-                )}
-                {review.status === 'APPROVED' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReplyModal(review);
-                        setReplyText(review.adminReply || '');
-                      }}
-                      className="flex-1 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold rounded-xl transition inline-flex items-center justify-center gap-1.5"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>{review.adminReply ? 'Sửa phản hồi' : 'Phản hồi khách'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleModerate(review.id, 'REJECTED')}
-                      className="py-2 px-3.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold rounded-xl transition"
-                    >
-                      Thu hồi
-                    </button>
-                  </>
-                )}
-              </div>
-            </article>
-          ))}
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -329,9 +361,18 @@ export default function AdminReviewsPage() {
                 </button>
               </div>
               <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200/80 rounded-xl p-3 mb-4 leading-relaxed">
-                <strong className="text-slate-800">{replyModal.customer?.fullName}</strong> đánh giá{' '}
-                <strong className="text-slate-800">{replyModal.dish?.name}</strong>:{' '}
-                <em>&ldquo;{replyModal.comment}&rdquo;</em>
+                <strong className="text-slate-800">
+                  {replyModal.user?.fullName || replyModal.customer?.fullName || 'Khách hàng'}
+                </strong>{' '}
+                đánh giá{' '}
+                <strong className="text-slate-800">
+                  {replyModal.dish?.name || 'đơn hàng'}
+                </strong>
+                {replyModal.comment ? (
+                  <>
+                    : <em>&ldquo;{replyModal.comment}&rdquo;</em>
+                  </>
+                ) : null}
               </p>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
