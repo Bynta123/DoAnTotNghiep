@@ -101,12 +101,13 @@ export class ReportsService {
     }
 
     const raw = await qb
-      .select('oi.dish_id', 'dishId')
-      .addSelect('oi.name_snapshot', 'dishName')
+      .andWhere('oi.dishId IS NOT NULL')
+      .select('oi.dishId', 'dishId')
+      .addSelect('oi.nameSnapshot', 'dishName')
       .addSelect('SUM(oi.quantity)', 'totalQuantity')
-      .addSelect('SUM(oi.quantity * oi.unit_price_snapshot)', 'totalRevenue')
-      .groupBy('oi.dish_id')
-      .addGroupBy('oi.name_snapshot')
+      .addSelect('SUM(oi.quantity * oi.unitPriceSnapshot)', 'totalRevenue')
+      .groupBy('oi.dishId')
+      .addGroupBy('oi.nameSnapshot')
       .orderBy('SUM(oi.quantity)', 'DESC')
       .limit(limit)
       .getRawMany();
@@ -163,18 +164,18 @@ export class ReportsService {
 
     const sumBalanceRaw = await this.loyaltyRepo
       .createQueryBuilder('la')
-      .select('SUM(la.points_balance)', 'totalPointsBalance')
-      .addSelect('SUM(la.lifetime_points)', 'totalLifetimePoints')
+      .select('SUM(la.pointsBalance)', 'totalPointsBalance')
+      .addSelect('SUM(la.lifetimePoints)', 'totalLifetimePoints')
       .getRawOne();
 
     const tierDistributionRaw = await this.loyaltyRepo
       .createQueryBuilder('la')
       .leftJoin('la.tier', 'tier')
       .select('tier.name', 'tierName')
-      .addSelect('tier.earn_rate', 'earnRate')
+      .addSelect('tier.earnRate', 'earnRate')
       .addSelect('COUNT(la.id)', 'memberCount')
       .groupBy('tier.name')
-      .addGroupBy('tier.earn_rate')
+      .addGroupBy('tier.earnRate')
       .getRawMany();
 
     const totalPointsBalance = parseInt(sumBalanceRaw?.totalPointsBalance, 10) || 0;
@@ -278,7 +279,7 @@ export class ReportsService {
     // 4. Nguyên liệu sắp hết (dưới ngưỡng)
     const lowStockIngredientsCount = await this.ingredientRepo
       .createQueryBuilder('i')
-      .where('i.stock_qty <= i.low_stock_threshold')
+      .where('i.stockQty <= i.lowStockThreshold')
       .getCount();
 
     // 5. Tổng số khách hàng

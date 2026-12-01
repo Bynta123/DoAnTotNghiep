@@ -65,27 +65,62 @@ export default function AdminReportsPage() {
 
   const [group, setGroup] = useState<'day' | 'month'>('day');
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [syncingLoyalty, setSyncingLoyalty] = useState(false);
+  const [syncLoyaltyMsg, setSyncLoyaltyMsg] = useState<string | null>(null);
 
   const loadAllData = async () => {
     setLoading(true);
-    try {
-      const [sumRes, revRes, dishesRes, fulRes, loyRes] = await Promise.all([
-        fetchApi<SummaryData>('/admin/reports/summary'),
-        fetchApi<RevenueData>(`/admin/reports/revenue?group=${group}`),
-        fetchApi<TopDishItem[]>('/admin/reports/top-dishes?limit=5'),
-        fetchApi<FulfillmentItem[]>('/admin/reports/orders-by-fulfillment'),
-        fetchApi<LoyaltyReport>('/admin/reports/loyalty'),
-      ]);
+    setErrorMsg(null);
+    const results = await Promise.allSettled([
+      fetchApi<SummaryData>('/admin/reports/summary'),
+      fetchApi<RevenueData>(`/admin/reports/revenue?group=${group}`),
+      fetchApi<TopDishItem[]>('/admin/reports/top-dishes?limit=5'),
+      fetchApi<FulfillmentItem[]>('/admin/reports/orders-by-fulfillment'),
+      fetchApi<LoyaltyReport>('/admin/reports/loyalty'),
+    ]);
 
-      setSummary(sumRes);
-      setRevenue(revRes);
-      setTopDishes(dishesRes);
-      setFulfillment(fulRes);
-      setLoyalty(loyRes);
+    const errors: string[] = [];
+    if (results[0].status === 'fulfilled') setSummary(results[0].value);
+    else errors.push('tổng quan');
+
+    if (results[1].status === 'fulfilled') setRevenue(results[1].value);
+    else errors.push('doanh thu');
+
+    if (results[2].status === 'fulfilled') setTopDishes(results[2].value);
+    else errors.push('món bán chạy');
+
+    if (results[3].status === 'fulfilled') setFulfillment(results[3].value);
+    else errors.push('hình thức đặt');
+
+    if (results[4].status === 'fulfilled') setLoyalty(results[4].value);
+    else errors.push('hội viên');
+
+    if (errors.length > 0) {
+      setErrorMsg(`Không thể tải dữ liệu: ${errors.join(', ')}. Vui lòng kiểm tra API hoặc thử lại.`);
+    }
+    setLoading(false);
+  };
+
+  const handleSyncAllLoyalty = async () => {
+    setSyncingLoyalty(true);
+    setSyncLoyaltyMsg(null);
+    try {
+      const res = await fetchApi<{
+        scannedOrders: number;
+        processedOrders: number;
+        totalPointsAwarded: number;
+      }>('/loyalty/admin/sync', { method: 'POST' });
+      setSyncLoyaltyMsg(
+        `Đã quét ${res.scannedOrders} đơn hoàn tất chưa tích điểm · Cộng bù ${res.totalPointsAwarded.toLocaleString('vi-VN')} điểm cho ${res.processedOrders} đơn.`,
+      );
+      await loadAllData();
     } catch (err) {
-      console.error('Lỗi khi tải báo cáo:', err);
+      setSyncLoyaltyMsg(
+        err instanceof Error ? err.message : 'Lỗi đồng bộ điểm hội viên',
+      );
     } finally {
-      setLoading(false);
+      setSyncingLoyalty(false);
     }
   };
 
@@ -137,6 +172,19 @@ export default function AdminReportsPage() {
             </button>
           </div>
         </div>
+
+        {errorMsg && (
+          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm flex items-center justify-between gap-3">
+            <span>⚠️ {errorMsg}</span>
+            <button
+              type="button"
+              onClick={loadAllData}
+              className="px-3 py-1 bg-red-600 text-white rounded-lg text-xs font-semibold hover:bg-red-700 transition"
+            >
+              Thử lại
+            </button>
+          </div>
+        )}
 
         {/* 1. Summary Cards */}
         {summary && (
@@ -343,9 +391,24 @@ export default function AdminReportsPage() {
         {/* 4. Hội viên & Tích điểm */}
         {loyalty && (
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
-            <h2 className="text-lg font-bold text-river-900 mb-4 flex items-center gap-2">
-              <span>🎖️</span> Thống Kê Hội Viên & Tích Điểm
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <h2 className="text-lg font-bold text-river-900 flex items-center gap-2">
+                <span>🎖️</span> Thống Kê Hội Viên & Tích Điểm
+              </h2>
+              <button
+                type="button"
+                onClick={handleSyncAllLoyalty}
+                disabled={syncingLoyalty}
+                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition disabled:opacity-50"
+              >
+                {syncingLoyalty ? '⏳ Đang đồng bộ...' : '🔄 Đồng bộ điểm từ tất cả đơn hoàn tất'}
+              </button>
+            </div>
+            {syncLoyaltyMsg && (
+              <p className="mb-4 text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 px-3.5 py-2.5 rounded-xl">
+                {syncLoyaltyMsg}
+              </p>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-center">

@@ -77,15 +77,119 @@ export class LoyaltyService {
   }
 
   async getMyAccount(userId: string) {
+    await this.syncMissingPointsForUser(userId);
     return this.getOrCreateAccount(userId);
+  }
+
+  /**
+   * Truy xuất tất cả đơn hàng COMPLETED của user chưa có giao dịch EARN và cộng bù điểm
+   */
+  async syncMissingPointsForUser(userId: string) {
+    const completedOrders = await this.orderRepo
+      .createQueryBuilder('o')
+      .leftJoin(
+        PointTransaction,
+        'pt',
+        'pt.order_id = o.id AND pt.type = :earnType',
+        { earnType: PointTransactionType.EARN },
+      )
+      .where('o.customer_id = :userId', { userId })
+      .andWhere('o.status = :status', { status: OrderStatus.COMPLETED })
+      .andWhere('pt.id IS NULL')
+      .orderBy('o.created_at', 'ASC')
+      .getMany();
+
+    let processedOrders = 0;
+    let totalPointsAwarded = 0;
+
+    for (const order of completedOrders) {
+      try {
+        const res = await this.earnFromOrder(order.id);
+        if (res && res.pointsEarned > 0) {
+          processedOrders += 1;
+          totalPointsAwarded += res.pointsEarned;
+        }
+      } catch (err) {
+        console.error(`Lỗi đồng bộ điểm đơn ${order.id}:`, err);
+      }
+    }
+
+    return { processedOrders, totalPointsAwarded };
+  }
+
+  /**
+   * Admin: Truy xuất toàn bộ đơn hàng COMPLETED trong hệ thống chưa được tích điểm và cộng bù
+   */
+  async syncAllMissingPoints() {
+    const completedOrders = await this.orderRepo
+      .createQueryBuilder('o')
+      .leftJoin(
+        PointTransaction,
+        'pt',
+        'pt.order_id = o.id AND pt.type = :earnType',
+        { earnType: PointTransactionType.EARN },
+      )
+      .where('o.customer_id IS NOT NULL')
+      .andWhere('o.status = :status', { status: OrderStatus.COMPLETED })
+      .andWhere('pt.id IS NULL')
+      .orderBy('o.created_at', 'ASC')
+      .getMany();
+
+    let processedOrders = 0;
+    let totalPointsAwarded = 0;
+
+    for (const order of completedOrders) {
+      try {
+        const res = await this.earnFromOrder(order.id);
+        if (res && res.pointsEarned > 0) {
+          processedOrders += 1;
+          totalPointsAwarded += res.pointsEarned;
+        }
+      } catch (err) {
+        console.error(`Lỗi đồng bộ điểm đơn ${order.id}:`, err);
+      }
+    }
+
+    return {
+      scannedOrders: completedOrders.length,
+      processedOrders,
+      totalPointsAwarded,
+    };
   }
 
   async getHistory(userId: string) {
     const account = await this.getOrCreateAccount(userId);
-    return this.txRepo.find({
+    const txs = await this.txRepo.find({
       where: { accountId: account.id },
+      relations: ['order'],
       order: { createdAt: 'DESC' },
       take: 100,
+    });
+
+    // Tính balanceAfter lùi dần từ số dư hiện tại để hiển thị chính xác
+    let runningBalance = Number(account.pointsBalance || 0);
+    return txs.map((tx) => {
+      const balanceAfter = runningBalance;
+      runningBalance -= Number(tx.points || 0);
+      const orderCode = tx.order?.orderCode;
+      const description =
+        tx.type === PointTransactionType.EARN
+          ? orderCode
+            ? `Tích điểm từ đơn hàng #${orderCode}`
+            : 'Tích điểm từ đơn hàng'
+          : tx.type === PointTransactionType.REDEEM
+            ? orderCode
+              ? `Đổi điểm giảm giá đơn hàng #${orderCode}`
+              : 'Đổi điểm lấy giảm giá'
+            : orderCode
+              ? `Hoàn điểm từ đơn hàng #${orderCode}`
+              : 'Điều chỉnh điểm thưởng';
+
+      return {
+        ...tx,
+        balanceAfter,
+        description,
+      };
     });
   }
 
@@ -191,8 +295,8 @@ export class LoyaltyService {
 
       if (pointsEarned <= 0) return null;
 
-      account.pointsBalance += pointsEarned;
-      account.lifetimePoints += pointsEarned;
+      account.pointsBalance = Number(account.pointsBalance || 0) + pointsEarned;
+      account.lifetimePoints = Number(account.lifetimePoints || 0) + pointsEarned;
       await accountRepo.save(account);
 
       await txRepo.save(

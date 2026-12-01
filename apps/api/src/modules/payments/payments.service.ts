@@ -67,7 +67,7 @@ export class PaymentsService {
    * → Payment → PAID, Order → COMPLETED, xuất Invoice
    */
   async confirmPayment(paymentId: string, confirmedById: string) {
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       const paymentRepo = manager.getRepository(Payment);
       const orderRepo = manager.getRepository(Order);
       const invoiceRepo = manager.getRepository(Invoice);
@@ -107,18 +107,22 @@ export class PaymentsService {
         );
       }
 
-      // Tự động tích điểm cho khách (idempotent)
-      try {
-        await this.loyaltyService.earnFromOrder(order.id);
-      } catch (err) {
-        console.error('Lỗi tích điểm khi xác nhận thanh toán:', err);
-      }
-
       return paymentRepo.findOne({
         where: { id: paymentId },
         relations: ['order', 'confirmedBy'],
       });
     });
+
+    // Tự động tích điểm SAU KHI transaction đã commit (idempotent)
+    if (result?.order?.id) {
+      try {
+        await this.loyaltyService.earnFromOrder(result.order.id);
+      } catch (err) {
+        console.error('Lỗi tích điểm khi xác nhận thanh toán:', err);
+      }
+    }
+
+    return result;
   }
 
   /**

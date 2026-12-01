@@ -8,6 +8,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Delivery, DeliveryStatus } from './delivery.entity';
 import { Order, OrderFulfillment, OrderStatus } from '../orders/order.entity';
+import { LoyaltyService } from '../loyalty/loyalty.service';
 import { DeliveryQuoteDto } from './dto/delivery-quote.dto';
 import {
   AssignDeliveryDto,
@@ -61,6 +62,7 @@ export class DeliveryService {
     private readonly deliveryRepo: Repository<Delivery>,
     @InjectRepository(Order)
     private readonly orderRepo: Repository<Order>,
+    private readonly loyaltyService: LoyaltyService,
   ) {
     this.restaurantLat = config.get<number>('RESTAURANT_LAT', 10.0452);
     this.restaurantLng = config.get<number>('RESTAURANT_LNG', 105.7469);
@@ -145,9 +147,19 @@ export class DeliveryService {
       // Đơn giao hàng thành công → COMPLETED
       delivery.order.status = OrderStatus.COMPLETED;
       await this.orderRepo.save(delivery.order);
+      try {
+        await this.loyaltyService.earnFromOrder(delivery.order.id);
+      } catch (err) {
+        console.error('Lỗi tích điểm khi giao hàng thành công:', err);
+      }
     } else if (dto.status === DeliveryStatus.FAILED) {
       delivery.order.status = OrderStatus.CANCELLED;
       await this.orderRepo.save(delivery.order);
+      try {
+        await this.loyaltyService.refundPointsFromCancelledOrder(delivery.order.id);
+      } catch (err) {
+        console.error('Lỗi hoàn điểm khi giao hàng thất bại:', err);
+      }
     }
 
     return this.deliveryRepo.save(delivery);

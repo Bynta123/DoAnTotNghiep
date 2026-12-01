@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -16,6 +16,13 @@ export class LoyaltyController {
   @Get('me')
   getMyAccount(@CurrentUser('sub') userId: string) {
     return this.loyaltyService.getMyAccount(userId);
+  }
+
+  /** Khách tự đồng bộ điểm từ các đơn COMPLETED cũ */
+  @Roles(UserRole.CUSTOMER)
+  @Post('sync')
+  syncMyPoints(@CurrentUser('sub') userId: string) {
+    return this.loyaltyService.syncMissingPointsForUser(userId);
   }
 
   /** Lịch sử giao dịch điểm */
@@ -36,5 +43,12 @@ export class LoyaltyController {
   @Get('admin/stats')
   adminStats() {
     return this.loyaltyService.adminStats();
+  }
+
+  /** Admin đồng bộ điểm từ toàn bộ đơn COMPLETED */
+  @Roles(UserRole.ADMIN)
+  @Post('admin/sync')
+  adminSyncAll() {
+    return this.loyaltyService.syncAllMissingPoints();
   }
 }
