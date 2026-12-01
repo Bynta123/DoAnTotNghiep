@@ -149,7 +149,8 @@ export class MenuService {
   }
 
   async createDish(dto: CreateDishDto) {
-    const baseSlug = dto.slug ? slugify(dto.slug) : slugify(dto.name);
+    const { imageUrl, ...dishData } = dto;
+    const baseSlug = dishData.slug ? slugify(dishData.slug) : slugify(dishData.name);
     let finalSlug = baseSlug;
 
     const existing = await this.dishRepository.findOne({
@@ -160,19 +161,26 @@ export class MenuService {
     }
 
     const dish = this.dishRepository.create({
-      ...dto,
+      ...dishData,
       slug: finalSlug,
       soldCount: 0,
     });
 
-    return this.dishRepository.save(dish);
+    const saved = await this.dishRepository.save(dish);
+
+    if (imageUrl?.trim()) {
+      await this.addDishImage(saved.id, imageUrl.trim(), true);
+    }
+
+    return this.findDishById(saved.id);
   }
 
   async updateDish(id: string, dto: UpdateDishDto) {
+    const { imageUrl, ...dishData } = dto;
     const dish = await this.findDishById(id);
 
-    if (dto.slug && dto.slug !== dish.slug) {
-      const newSlug = slugify(dto.slug);
+    if (dishData.slug && dishData.slug !== dish.slug) {
+      const newSlug = slugify(dishData.slug);
       const existing = await this.dishRepository.findOne({
         where: { slug: newSlug },
       });
@@ -182,8 +190,26 @@ export class MenuService {
       dish.slug = newSlug;
     }
 
-    Object.assign(dish, dto);
-    return this.dishRepository.save(dish);
+    Object.assign(dish, dishData);
+    await this.dishRepository.save(dish);
+
+    // Chỉ cập nhật ảnh nếu client truyền imageUrl mới; nếu không truyền thì giữ nguyên ảnh cũ
+    if (imageUrl?.trim()) {
+      const trimmedUrl = imageUrl.trim();
+      const existingPrimary = await this.dishImageRepository.findOne({
+        where: { dishId: id, isPrimary: true },
+      });
+      if (existingPrimary) {
+        if (existingPrimary.url !== trimmedUrl) {
+          existingPrimary.url = trimmedUrl;
+          await this.dishImageRepository.save(existingPrimary);
+        }
+      } else {
+        await this.addDishImage(id, trimmedUrl, true);
+      }
+    }
+
+    return this.findDishById(id);
   }
 
   async deleteDish(id: string) {

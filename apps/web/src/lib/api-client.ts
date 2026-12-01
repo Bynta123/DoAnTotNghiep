@@ -131,3 +131,70 @@ export async function fetchApi<T = any>(
 
   return responseData as T;
 }
+
+/**
+ * Upload file (multipart/form-data) với tự động gắn Bearer token và làm mới khi 401
+ */
+export async function uploadFile<T = { url: string; publicId?: string }>(
+  endpoint: string,
+  file: File,
+  extraFields?: Record<string, string>,
+): Promise<T> {
+  const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = `${API_BASE_URL}${normalizedEndpoint}`;
+
+  const createFormData = () => {
+    const fd = new FormData();
+    fd.append('file', file);
+    if (extraFields) {
+      for (const [k, v] of Object.entries(extraFields)) {
+        fd.append(k, v);
+      }
+    }
+    return fd;
+  };
+
+  const buildAuthHeaders = (token: string | null): Record<string, string> => {
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return headers;
+  };
+
+  let token: string | null = null;
+  if (typeof window !== 'undefined') {
+    token = localStorage.getItem('accessToken');
+  }
+
+  let response = await fetch(url, {
+    method: 'POST',
+    headers: buildAuthHeaders(token),
+    body: createFormData(),
+  });
+
+  if (response.status === 401 && typeof window !== 'undefined') {
+    const newAccessToken = await refreshAccessToken();
+    if (newAccessToken) {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: buildAuthHeaders(newAccessToken),
+        body: createFormData(),
+      });
+    } else if (token || localStorage.getItem('refreshToken')) {
+      clearAuthAndNotify();
+    }
+  }
+
+  const responseData = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    const errorMessage =
+      (Array.isArray(responseData?.message)
+        ? responseData.message.join(', ')
+        : responseData?.message) || 'Tải tệp lên thất bại';
+    throw new Error(errorMessage);
+  }
+
+  return responseData as T;
+}
