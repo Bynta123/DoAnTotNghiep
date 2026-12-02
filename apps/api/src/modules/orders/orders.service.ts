@@ -14,7 +14,7 @@ import { CartService } from '../cart/cart.service';
 import { Promotion } from '../promotions/entities/promotion.entity';
 import { PromotionsService } from '../promotions/promotions.service';
 import { Address } from '../users/entities/address.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { DiningTable } from '../tables/dining-table.entity';
 import { LoyaltyService, POINT_VALUE_VND } from '../loyalty/loyalty.service';

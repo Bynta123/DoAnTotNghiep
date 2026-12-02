@@ -8,7 +8,7 @@ import {
   JoinColumn,
 } from 'typeorm';
 import { BaseEntity } from '../../database/base.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { DiningTable } from '../tables/dining-table.entity';
 import { Promotion } from '../promotions/promotion.entity';
 import { OrderItem } from './order-item.entity';

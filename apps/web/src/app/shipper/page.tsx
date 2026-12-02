@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { AtmosphericBackdrop } from '../../components/atmospheric-backdrop';
 import { SiteHeader } from '../../components/site-header';
 import { SiteFooter } from '../../components/site-footer';
 import { StatusBadge } from '../../components/status-badge';
@@ -109,10 +110,11 @@ export default function ShipperPage() {
   };
 
   return (
-    <div className="min-h-screen bg-surface-base text-white flex flex-col font-sans">
+    <div className="min-h-screen bg-surface-base text-white flex flex-col font-sans relative">
+      <AtmosphericBackdrop variant="page" />
       <SiteHeader variant="solid" />
 
-      <main className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 py-8">
+      <main className="relative z-10 flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 py-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="font-serif text-2xl sm:text-3xl font-bold text-white flex items-center gap-2">

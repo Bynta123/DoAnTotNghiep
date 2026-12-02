@@ -1,10 +1,16 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
+import {
+  buildPhoneLookupVariants,
+  normalizePhone,
+  PHONE_IN_USE_MESSAGE,
+} from '../../common/utils/phone.util';
 import { CreateAddressDto } from './dto/create-address.dto';
 import { UpdateAddressDto } from './dto/update-address.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -49,7 +55,19 @@ export class UsersService {
       user.fullName = dto.fullName.trim();
     }
     if (dto.phone !== undefined) {
-      user.phone = dto.phone ? dto.phone.trim() : null;
+      const normalizedPhone = normalizePhone(dto.phone);
+      if (normalizedPhone) {
+        const existingPhone = await this.userRepository.findOne({
+          where: {
+            phone: In(buildPhoneLookupVariants(normalizedPhone)),
+            id: Not(userId),
+          },
+        });
+        if (existingPhone) {
+          throw new ConflictException(PHONE_IN_USE_MESSAGE);
+        }
+      }
+      user.phone = normalizedPhone;
     }
 
     await this.userRepository.save(user);

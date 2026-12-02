@@ -6,7 +6,7 @@ import { Invoice } from '../payments/invoice.entity';
 import { LoyaltyAccount } from '../loyalty/loyalty-account.entity';
 import { PointTransaction } from '../loyalty/point-transaction.entity';
 import { Ingredient } from '../inventory/ingredient.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import {
   ReportsController,
   ReportsExportAliasController,

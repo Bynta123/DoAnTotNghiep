@@ -1,6 +1,6 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { KitchenModule } from '../orders/kitchen/kitchen.module';
 import { Notification } from './notification.entity';
 import { NotificationsController } from './notifications.controller';

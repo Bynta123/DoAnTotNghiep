@@ -10,7 +10,7 @@ import { Promotion } from '../promotions/entities/promotion.entity';
 import { PromotionsService } from '../promotions/promotions.service';
 import { DiningTable } from '../tables/dining-table.entity';
 import { Address } from '../users/entities/address.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { OrderItem } from './order-item.entity';
 import { OrderStatusLog } from './order-status-log.entity';
 import { Order } from './order.entity';

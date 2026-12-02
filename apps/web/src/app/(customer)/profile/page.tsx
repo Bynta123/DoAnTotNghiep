@@ -37,7 +37,7 @@ import {
   StaggerItem,
 } from '../../../components/motion';
 import { useAuth } from '../../../context/auth-context';
-import { fetchApi } from '../../../lib/api-client';
+import { ApiError, fetchApi } from '../../../lib/api-client';
 import {
   geocodeAddress,
   reverseGeocode,
@@ -106,6 +106,7 @@ export default function ProfilePage() {
   // Form thông tin cá nhân
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [profileMsg, setProfileMsg] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -184,6 +185,7 @@ export default function ProfilePage() {
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileMsg(null);
+    setPhoneError(null);
     setIsUpdatingProfile(true);
 
     try {
@@ -197,11 +199,16 @@ export default function ProfilePage() {
       toast.success('Đã lưu thay đổi hồ sơ');
       setTimeout(() => setProfileJustSaved(false), 2200);
     } catch (err: unknown) {
+      const status = err instanceof ApiError ? err.status : undefined;
       const message =
-        err instanceof Error
+        err instanceof Error && err.message
           ? err.message
           : 'Cập nhật thất bại, vui lòng thử lại';
-      setProfileMsg({ type: 'error', text: message });
+      if (status === 409 || /điện thoại|phone/i.test(message)) {
+        setPhoneError(message);
+      } else {
+        setProfileMsg({ type: 'error', text: message });
+      }
       toast.error(message);
     } finally {
       setIsUpdatingProfile(false);
@@ -712,16 +719,37 @@ export default function ProfilePage() {
                   Số điện thoại
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-amber-300/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Phone
+                    className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${
+                      phoneError ? 'text-red-400' : 'text-amber-300/60'
+                    }`}
+                  />
                   <input
                     id="profile-phone"
                     type="tel"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (phoneError) setPhoneError(null);
+                    }}
                     placeholder="0901234567"
-                    className="w-full pl-10 pr-4 py-2.5 border border-white/15 bg-white/[0.04] hover:border-white/25 text-white placeholder-white/30 rounded-xl text-sm focus:border-amber-400/70 focus:ring-2 focus:ring-amber-400/35 outline-none transition"
+                    aria-invalid={Boolean(phoneError)}
+                    className={`w-full pl-10 pr-4 py-2.5 border bg-white/[0.04] text-white placeholder-white/30 rounded-xl text-sm outline-none transition ${
+                      phoneError
+                        ? 'border-red-400 focus:border-red-400 focus:ring-2 focus:ring-red-400/40'
+                        : 'border-white/15 hover:border-white/25 focus:border-amber-400/70 focus:ring-2 focus:ring-amber-400/35'
+                    }`}
                   />
                 </div>
+                {phoneError && (
+                  <p
+                    className="mt-1.5 text-xs text-red-300 flex items-center gap-1.5"
+                    role="alert"
+                  >
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-red-400" />
+                    <span>{phoneError}</span>
+                  </p>
+                )}
               </div>
 
               {/* Submit Button with Loading / Success States */}

@@ -2,7 +2,7 @@ import { Entity, Column, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../../database/base.entity';
 import { Ingredient } from './ingredient.entity';
 import { Order } from '../orders/order.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 
 export enum StockMovementType {
   IMPORT = 'IMPORT',           // Nhập kho

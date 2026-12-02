@@ -5,6 +5,19 @@ Nếu cần thay đổi, hãy cập nhật file này và tạo migration tương
 
 ---
 
+## Số điện thoại người dùng là duy nhất
+
+**Giả định**: Số điện thoại là duy nhất, chuẩn hóa về `0xxxxxxxxx`; số trùng trong dữ liệu cũ được giữ cho tài khoản tạo sớm nhất.
+
+**Lý do**: Hệ thống hỗ trợ đăng nhập và quên mật khẩu bằng số điện thoại (`AuthService.findUserByIdentifier`). Nếu nhiều tài khoản dùng chung số điện thoại, việc tra cứu sẽ nhập nhằng.
+
+**Cách thực hiện**:
+- Chuẩn hóa qua `normalizePhone` (`apps/api/src/common/utils/phone.util.ts`): bỏ khoảng trắng và `- ( ) .`, chuyển `+84xxxxxxxxx` và `84xxxxxxxxx` (từ 11 ký tự) về `0xxxxxxxxx`, chuỗi rỗng thành `NULL`.
+- Migration `1796300000000-UniqueUserPhone.ts` chuẩn hóa dữ liệu cũ, đặt `phone = NULL` cho các tài khoản trùng tạo sau (`ROW_NUMBER() OVER (PARTITION BY phone ORDER BY created_at ASC, id ASC)`) và tạo partial unique index `IDX_users_phone` trên `users(phone) WHERE phone IS NOT NULL`.
+- Kiểm tra trùng trả về HTTP 409 (`Số điện thoại đã được sử dụng`) tại `AuthService.register`, `UsersService.updateProfile`, `StaffService.create` và `StaffService.update`.
+
+---
+
 ## Thanh toán VietQR
 
 **Giả định**: Xác nhận chuyển khoản bằng tay bởi thu ngân/admin.

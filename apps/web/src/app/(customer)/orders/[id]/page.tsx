@@ -477,7 +477,7 @@ export default function OrderDetailPage() {
                   </p>
                 </div>
                   <p className="text-slate-600">Hương vị sông nước Cửu Long</p>
-                  <p className="text-slate-500">Hotline: 0901.111.111 · Đ/c: Cần Thơ, Việt Nam</p>
+                  <p className="text-slate-500">Hotline: {SITE_CONFIG.phone} · Đ/c: {SITE_CONFIG.address}</p>
                 <div className="border-t border-b border-dashed border-slate-300 py-2 space-y-1 text-slate-700">
                   <div className="flex justify-between">
                     <span>Số HĐ:</span>
