@@ -1,7 +1,7 @@
 import { Entity, Column, ManyToOne, JoinColumn, Index } from 'typeorm';
 import { BaseEntity } from '../../database/base.entity';
 import { Order } from './order.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { OrderStatus } from './order.enums';
 
 @Entity('order_status_logs')

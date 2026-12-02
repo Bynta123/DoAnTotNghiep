@@ -8,7 +8,8 @@ import { Invoice } from '../payments/invoice.entity';
 import { LoyaltyAccount } from '../loyalty/loyalty-account.entity';
 import { PointTransaction } from '../loyalty/point-transaction.entity';
 import { Ingredient } from '../inventory/ingredient.entity';
-import { User, UserRole } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
+import { UserRole } from '../users/enums/user-role.enum';
 
 export type ReportPeriod = 'day' | 'week' | 'month';
 

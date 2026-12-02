@@ -1,6 +1,6 @@
 import { Entity, Column, Index, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../../database/base.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { DiningTable } from '../tables/dining-table.entity';
 
 export enum ReservationStatus {

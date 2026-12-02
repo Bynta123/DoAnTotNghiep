@@ -1,6 +1,6 @@
 import { Entity, Column, OneToOne, JoinColumn, OneToMany } from 'typeorm';
 import { BaseEntity } from '../../database/base.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { CartItem } from './cart-item.entity';
 
 @Entity('carts')

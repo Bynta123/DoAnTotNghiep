@@ -9,7 +9,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { Promotion } from '../promotions/entities/promotion.entity';
 import { PromotionsModule } from '../promotions/promotions.module';
 import { Address } from '../users/entities/address.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { DiningTable } from '../tables/dining-table.entity';
 import { KitchenModule } from './kitchen/kitchen.module';
 import { OrderItem } from './order-item.entity';

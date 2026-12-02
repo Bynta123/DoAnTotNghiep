@@ -10,7 +10,12 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as argon2 from 'argon2';
 import * as crypto from 'crypto';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
+import {
+  buildPhoneLookupVariants,
+  normalizePhone,
+  PHONE_IN_USE_MESSAGE,
+} from '../../common/utils/phone.util';
 import { User } from '../users/entities/user.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -42,6 +47,16 @@ export class AuthService {
       throw new ConflictException('Email này đã được sử dụng');
     }
 
+    const normalizedPhone = normalizePhone(dto.phone);
+    if (normalizedPhone) {
+      const existingPhone = await this.userRepository.findOne({
+        where: { phone: In(buildPhoneLookupVariants(normalizedPhone)) },
+      });
+      if (existingPhone) {
+        throw new ConflictException(PHONE_IN_USE_MESSAGE);
+      }
+    }
+
     // Hash mật khẩu bằng argon2 theo chuẩn bảo mật hiện đại
     const passwordHash = await argon2.hash(dto.password);
 
@@ -49,7 +64,7 @@ export class AuthService {
       email: dto.email.toLowerCase().trim(),
       passwordHash,
       fullName: dto.fullName.trim(),
-      phone: dto.phone || null,
+      phone: normalizedPhone,
       role: UserRole.CUSTOMER,
       isActive: true,
     });

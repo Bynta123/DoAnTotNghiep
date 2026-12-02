@@ -10,13 +10,13 @@ interface SiteFooterProps {
 export function SiteFooter({ variant = 'full' }: SiteFooterProps) {
   if (variant === 'compact') {
     return (
-      <footer className="w-full border-t border-white/10 bg-surface-base py-6 text-xs text-white/65">
+      <footer className="w-full border-t border-white/10 bg-surface-base/85 backdrop-blur-md py-6 text-xs text-white/65 relative z-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
           <Logo size="sm" />
           <p>
             © {SITE_CONFIG.copyrightYear} {SITE_CONFIG.name}. Tất cả các quyền được bảo lưu.
           </p>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-4">
             <Link href="/menu" className="hover:text-amber-300 transition">
               Thực đơn
             </Link>
@@ -26,6 +26,9 @@ export function SiteFooter({ variant = 'full' }: SiteFooterProps) {
             <a href={SITE_CONFIG.phoneHref} className="hover:text-amber-300 transition">
               Hotline: {SITE_CONFIG.phone}
             </a>
+            <a href={`mailto:${SITE_CONFIG.email}`} className="hover:text-amber-300 transition">
+              {SITE_CONFIG.email}
+            </a>
           </div>
         </div>
       </footer>
@@ -33,7 +36,7 @@ export function SiteFooter({ variant = 'full' }: SiteFooterProps) {
   }
 
   return (
-    <footer className="w-full border-t border-white/10 bg-surface-base text-white/70 relative z-10">
+    <footer className="w-full border-t border-white/10 bg-surface-base/90 backdrop-blur-md text-white/70 relative z-10">
       {/* Khối chính */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 grid grid-cols-1 md:grid-cols-4 gap-8 sm:gap-10">
         {/* Cột 1: Thông tin thương hiệu */}
@@ -100,10 +103,13 @@ export function SiteFooter({ variant = 'full' }: SiteFooterProps) {
               <span>{SITE_CONFIG.phone}</span>
             </a>
           </div>
-          <p className="text-xs text-white/60 flex items-center gap-2">
+          <a
+            href={`mailto:${SITE_CONFIG.email}`}
+            className="text-xs text-white/60 hover:text-amber-300 transition inline-flex items-center gap-2"
+          >
             <Mail className="w-3.5 h-3.5 text-amber-400/70 shrink-0" />
             <span>{SITE_CONFIG.email}</span>
-          </p>
+          </a>
         </div>
 
         {/* Cột 4: Địa chỉ */}

@@ -6,7 +6,12 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as argon2 from 'argon2';
-import { Not, Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
+import {
+  buildPhoneLookupVariants,
+  normalizePhone,
+  PHONE_IN_USE_MESSAGE,
+} from '../../common/utils/phone.util';
 import { User } from '../users/entities/user.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { CreateStaffDto } from './dto/create-staff.dto';
@@ -60,13 +65,23 @@ export class StaffService {
       throw new ConflictException('Email này đã được sử dụng');
     }
 
+    const normalizedPhone = normalizePhone(dto.phone);
+    if (normalizedPhone) {
+      const existingPhone = await this.userRepository.findOne({
+        where: { phone: In(buildPhoneLookupVariants(normalizedPhone)) },
+      });
+      if (existingPhone) {
+        throw new ConflictException(PHONE_IN_USE_MESSAGE);
+      }
+    }
+
     const passwordHash = await argon2.hash(dto.password);
 
     const staff = this.userRepository.create({
       email: dto.email.toLowerCase().trim(),
       passwordHash,
       fullName: dto.fullName.trim(),
-      phone: dto.phone || null,
+      phone: normalizedPhone,
       role: dto.role,
       isActive: true,
     });
@@ -83,7 +98,21 @@ export class StaffService {
     const staff = await this.findOne(id);
 
     if (dto.fullName !== undefined) staff.fullName = dto.fullName.trim();
-    if (dto.phone !== undefined) staff.phone = dto.phone ? dto.phone.trim() : null;
+    if (dto.phone !== undefined) {
+      const normalizedPhone = normalizePhone(dto.phone);
+      if (normalizedPhone) {
+        const existingPhone = await this.userRepository.findOne({
+          where: {
+            phone: In(buildPhoneLookupVariants(normalizedPhone)),
+            id: Not(id),
+          },
+        });
+        if (existingPhone) {
+          throw new ConflictException(PHONE_IN_USE_MESSAGE);
+        }
+      }
+      staff.phone = normalizedPhone;
+    }
     if (dto.role !== undefined) staff.role = dto.role;
     if (dto.isActive !== undefined) staff.isActive = dto.isActive;
 
