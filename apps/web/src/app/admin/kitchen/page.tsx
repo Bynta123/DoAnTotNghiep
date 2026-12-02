@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../context/auth-context';
 import { fetchApi } from '../../../lib/api-client';
+import { useSocket } from '../../../lib/use-socket';
 import { useToast } from '../../../components/ui/toast';
 import { LUXURY_EASE } from '../../../components/motion/PageTransition';
 import {
@@ -258,13 +259,50 @@ export default function AdminKitchenPage() {
     [toast],
   );
 
+  const isKitchenAllowed = Boolean(
+    user && (user.role === 'KITCHEN' || user.role === 'ADMIN'),
+  );
+
+  const kitchenRooms = useMemo(() => (isKitchenAllowed ? ['kitchen'] : []), [isKitchenAllowed]);
+  const kitchenSocketEvents = useMemo(
+    () => ({
+      'order.created': (payload: unknown) => {
+        const order = payload as { orderCode?: string } | null;
+        if (soundEnabledRef.current) {
+          playKitchenChime(false);
+        }
+        if (order?.orderCode) {
+          toast.info(`Có đơn hàng mới #${order.orderCode}`);
+        }
+        loadBoard(false);
+      },
+      'order.status.updated': () => {
+        loadBoard(false);
+      },
+      'order.item.status': () => {
+        loadBoard(false);
+      },
+    }),
+    [loadBoard, toast],
+  );
+
+  const { connected: wsConnected } = useSocket({
+    enabled: isKitchenAllowed,
+    rooms: kitchenRooms,
+    events: kitchenSocketEvents,
+  });
+
   useEffect(() => {
-    if (user && (user.role === 'KITCHEN' || user.role === 'ADMIN')) {
+    if (isKitchenAllowed) {
       loadBoard(false);
-      const interval = setInterval(() => loadBoard(false), 5000);
+      // Dự phòng polling 10s khi đã kết nối WS, 5s khi mất kết nối
+      const interval = setInterval(
+        () => loadBoard(false),
+        wsConnected ? 10000 : 5000,
+      );
       return () => clearInterval(interval);
     }
-  }, [user, loadBoard]);
+  }, [isKitchenAllowed, loadBoard, wsConnected]);
 
   const handleUpdateStatus = async (itemId: string, status: KitchenStatus) => {
     setUpdatingId(itemId);
@@ -460,12 +498,28 @@ export default function AdminKitchenPage() {
               KDS – Màn Hình Điều Phối Bếp
             </h1>
             <div className="flex flex-wrap items-center gap-2 mt-1">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 rounded-full">
+              <span
+                className={`inline-flex items-center gap-1.5 text-xs font-medium border px-2.5 py-0.5 rounded-full ${
+                  wsConnected
+                    ? 'text-emerald-700 bg-emerald-50 border-emerald-200/70'
+                    : 'text-amber-700 bg-amber-50 border-amber-200/70'
+                }`}
+              >
                 <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                  <span
+                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                      wsConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                    }`}
+                  />
+                  <span
+                    className={`relative inline-flex rounded-full h-2 w-2 ${
+                      wsConnected ? 'bg-emerald-500' : 'bg-amber-500'
+                    }`}
+                  />
                 </span>
-                Đồng bộ tự động 5 giây
+                {wsConnected
+                  ? 'Realtime Socket.IO đang hoạt động'
+                  : 'Mất kết nối WS · Dự phòng 5 giây'}
               </span>
               {unackIncomingCount > 0 && (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full animate-pulse tabular-nums">

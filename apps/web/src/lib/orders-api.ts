@@ -1,4 +1,4 @@
-import { fetchApi } from './api-client';
+import { downloadFile, fetchApi } from './api-client';
 
 export type OrderFulfillment = 'DELIVERY' | 'PICKUP' | 'DINE_IN';
 export type OrderStatus =
@@ -86,7 +86,10 @@ export interface Order {
   status: OrderStatus;
   subtotal: number;
   discountAmount: number;
+  pointsDiscount?: number;
+  pointsUsed?: number;
   shippingFee: number;
+  distanceKm?: number | null;
   total: number;
   deliveryAddress: string | null;
   note: string | null;
@@ -193,7 +196,18 @@ export async function fetchVietQrUrl(
 }
 
 export async function fetchInvoice(orderId: string): Promise<Invoice> {
-  return fetchApi<Invoice>(`/orders/${orderId}/invoice`);
+  return fetchApi<Invoice>(`/orders/${orderId}/invoice?format=json`);
+}
+
+export async function downloadInvoicePdf(
+  orderId: string,
+  orderCode?: string,
+): Promise<string> {
+  const safeCode = (orderCode || orderId).replace(/[^A-Za-z0-9_-]/g, '');
+  return downloadFile(
+    `/orders/${orderId}/invoice`,
+    `hoa-don-${safeCode}.pdf`,
+  );
 }
 
 export interface ShipperStaff {

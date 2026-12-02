@@ -52,10 +52,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     if (!isLoading) {
       if (!user) {
         router.push('/login');
-      } else if (user.role !== 'ADMIN' && user.role !== 'KITCHEN') {
+      } else if (
+        user.role !== 'ADMIN' &&
+        user.role !== 'KITCHEN' &&
+        user.role !== 'CASHIER'
+      ) {
         router.push('/');
       } else if (user.role === 'KITCHEN' && pathname === '/admin') {
         router.push('/admin/kitchen');
+      } else if (user.role === 'CASHIER' && pathname === '/admin') {
+        router.push('/admin/orders');
       }
     }
   }, [user, isLoading, router, pathname]);
@@ -64,9 +70,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     setSidebarOpen(false);
   }, [pathname]);
 
-  if (isLoading || !user || (user.role !== 'ADMIN' && user.role !== 'KITCHEN')) return null;
+  if (
+    isLoading ||
+    !user ||
+    (user.role !== 'ADMIN' && user.role !== 'KITCHEN' && user.role !== 'CASHIER')
+  )
+    return null;
 
   const isKitchenStaff = user.role === 'KITCHEN';
+  const isCashierStaff = user.role === 'CASHIER';
 
   const navGroups: NavGroup[] = isKitchenStaff
     ? [
@@ -75,6 +87,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           items: [
             { href: '/admin/kitchen', label: 'Bếp (KDS)', icon: ChefHat },
             { href: '/admin/inventory', label: 'Kho nguyên liệu', icon: Package },
+          ],
+        },
+      ]
+    : isCashierStaff
+    ? [
+        {
+          title: 'Quầy thu ngân',
+          items: [
+            { href: '/admin/orders', label: 'Đơn hàng & Thu ngân', icon: Receipt },
           ],
         },
       ]

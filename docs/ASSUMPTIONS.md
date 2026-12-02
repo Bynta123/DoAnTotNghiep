@@ -31,12 +31,40 @@ Haversine đủ chính xác để validate bán kính 5km (sai số ~10-15% có 
 
 ## Geocoding (chuyển địa chỉ → tọa độ)
 
-**Giả định**: Dùng Nominatim (OpenStreetMap), hoàn toàn miễn phí.
+**Giả định**: Dùng Nominatim (OpenStreetMap) qua backend endpoint `GET/POST /api/delivery/geocode`, hoàn toàn miễn phí.
 
-**Lý do**: Google Geocoding API tốn phí. Nominatim phù hợp địa chỉ Việt Nam, tuy nhiên
-rate limit thấp (1 req/s). Trong môi trường dev có thể mock tọa độ.
+**Lý do**: Google Geocoding API tốn phí. Nominatim phù hợp địa chỉ Việt Nam (`countrycodes=vn`), tuy nhiên rate limit thấp (1 req/s). Backend giới hạn tốc độ 1 req/s, truyền header `User-Agent` theo biến `NOMINATIM_USER_AGENT` và cache kết quả trong bộ nhớ (TTL 15 phút).
 
-**Ghi chú**: Nếu địa chỉ không tìm được tọa độ, frontend cho phép nhập thủ công.
+**Ghi chú**: Nếu địa chỉ không tìm được tọa độ hoặc mất mạng, giao diện `/profile` và `/cart` cho phép lấy GPS trình duyệt, dùng tọa độ mẫu Ninh Kiều hoặc nhập tay `lat`/`lng`.
+
+---
+
+## Trừ kho và hoàn kho tự động theo công thức
+
+**Giả định**: Trừ kho (`ORDER_DEDUCT`) được thực hiện trong cùng database transaction khi đơn hàng chuyển sang trạng thái `CONFIRMED` (thay vì lúc tạo đơn `PENDING`).
+
+**Lý do**: Tránh giữ/khóa nguyên liệu đối với các đơn khách đặt nhầm rồi hủy ngay lúc `PENDING`; phù hợp quy trình vận hành thực tế (thu ngân duyệt đơn → trừ kho → bếp chế biến).
+
+**Cơ chế an toàn**:
+- **Idempotent**: Kiểm tra `stock_movements` theo `(order_id, type = ORDER_DEDUCT)` trước khi trừ; nếu thiếu nguyên liệu sẽ throw lỗi rõ ràng và rollback toàn bộ transaction.
+- **Hoàn kho khi hủy**: Khi đơn đã trừ kho bị hủy (hoặc giao thất bại), hoàn lại đúng số lượng đã trừ với movement loại `ADJUST` tối đa 1 lần (idempotent).
+- **Cảnh báo tồn kho thấp**: Sau khi transaction commit, nếu tồn kho còn lại `<= low_stock_threshold`, phát sự kiện Socket.IO `inventory.low` tới phòng `admin` và lưu bản ghi `notifications` cho tài khoản `ADMIN`.
+
+---
+
+## Hóa đơn PDF tiếng Việt
+
+**Giả định**: Sinh hóa đơn PDF động bằng thư viện `pdfkit` với bộ font `Roboto-Regular.ttf` và `Roboto-Bold.ttf` nhúng sẵn trong `apps/api/src/assets/fonts/` (copy vào `dist/assets/fonts/` khi build).
+
+**Endpoint**: `GET /api/orders/:id/invoice` mặc định trả về file `application/pdf` (`Content-Disposition: attachment`); giữ nguyên định dạng JSON qua query `?format=json` để tương thích với modal xem trước hóa đơn trên web.
+
+---
+
+## Đánh giá cửa hàng song song đánh giá món
+
+**Giả định**: Mở rộng bảng `reviews` bằng migration mới (`1796300000000-AddReviewTargetForStoreReviews.ts`) thêm enum `review_target_enum ('DISH' | 'STORE')` và cột `target`, giữ `dish_id` nullable và bổ sung partial unique index `UQ_reviews_user_order_store` để mỗi khách chỉ đánh giá cửa hàng tối đa 1 lần mỗi đơn `COMPLETED`.
+
+**Lý do**: Ít phá vỡ nhất so với việc tách bảng mới; tái sử dụng toàn bộ quy trình kiểm duyệt (`PENDING → VISIBLE/HIDDEN`) và phản hồi từ admin.
 
 ---
 
@@ -51,13 +79,13 @@ kiểm tra không có đặt bàn nào ở cùng bàn trong khoảng `[T-2h, T+2
 
 ---
 
-## Cộng điểm thưởng
+## Cộng điểm thưởng & Đồng bộ tỷ lệ quy đổi
 
-**Giả định**: Tỷ lệ cơ bản: **1 điểm = 1.000 VND** thanh toán. Hạng cao hơn có `earn_rate` cao hơn.
+**Giả định**: Tỷ lệ cơ bản ở hạng Đồng là **1 điểm = 1.000 VND** chi tiêu (`earn_rate = 0.001`). Hạng cao hơn có `earn_rate` cao hơn.
 
-**Ví dụ**: Đơn 100.000đ, hạng Đồng (`earn_rate=0.001`) → 100 điểm.
+**Ví dụ**: Đơn 100.000đ, hạng Đồng (`earn_rate = 0.001`) → `floor(100.000 × 0.001) = 100 điểm`.
 
-**Đổi điểm**: 100 điểm = 1.000đ giảm giá (tỷ lệ 1:1).
+**Đổi điểm**: **100 điểm = 1.000đ giảm giá** (tức **1 điểm = 10đ**, tương đương hoàn 1% cho hạng Đồng, 1.5% Bạc, 2% Vàng, 3% Kim Cương). Quyết định này đồng bộ giữa `seed.ts`, `loyalty.service.ts` (`POINT_VALUE_VND = 10`, `DEFAULT_EARN_RATE = 0.001`), `orders.service.ts` và giao diện `/loyalty`, `/cart`.
 
 ---
 

@@ -7,8 +7,10 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -58,14 +60,33 @@ export class PaymentsController {
   }
 }
 
-/** Hóa đơn – truy cập qua /orders/:id/invoice */
+/** Hóa đơn – truy cập qua /orders/:id/invoice (mặc định trả PDF, ?format=json trả JSON) */
 @Controller('orders')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class InvoiceController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
   @Get(':id/invoice')
-  getInvoice(@Param('id', ParseUUIDPipe) id: string) {
-    return this.paymentsService.getInvoice(id);
+  async getInvoice(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('format') format: string | undefined,
+    @CurrentUser('sub') userId: string,
+    @CurrentUser('role') role: UserRole,
+    @Res() res: Response,
+  ) {
+    if (format?.toLowerCase() === 'json') {
+      const invoice = await this.paymentsService.getInvoice(id, userId, role);
+      return res.json(invoice);
+    }
+
+    const { buffer, filename } = await this.paymentsService.getInvoicePdf(
+      id,
+      userId,
+      role,
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', buffer.length);
+    return res.send(buffer);
   }
 }

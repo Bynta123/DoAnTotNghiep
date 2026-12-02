@@ -1,12 +1,18 @@
 import {
+  forwardRef,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { NotificationsService } from '../../notifications/notifications.service';
+import { UserRole } from '../../users/enums/user-role.enum';
 import { OrderItem } from '../order-item.entity';
 import { Order } from '../order.entity';
 import { KitchenStatus, OrderStatus } from '../order.enums';
+import { KitchenGateway } from './kitchen.gateway';
 
 @Injectable()
 export class KitchenService {
@@ -15,6 +21,12 @@ export class KitchenService {
     private readonly itemRepo: Repository<OrderItem>,
     @InjectRepository(Order)
     private readonly orderRepo: Repository<Order>,
+    @Optional()
+    @Inject(forwardRef(() => KitchenGateway))
+    private readonly kitchenGateway?: KitchenGateway,
+    @Optional()
+    @Inject(forwardRef(() => NotificationsService))
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   private sortKitchenOrders(orders: Order[]): Order[] {
@@ -103,20 +115,72 @@ export class KitchenService {
     });
 
     const allDone = allItems.every((i) => i.kitchenStatus === KitchenStatus.DONE);
+    let statusChanged = false;
 
-    if (allDone && item.order.status === OrderStatus.PREPARING) {
-      item.order.status = OrderStatus.READY;
+    if (
+      status === KitchenStatus.COOKING &&
+      item.order.status === OrderStatus.CONFIRMED
+    ) {
+      item.order.status = OrderStatus.PREPARING;
       await this.orderRepo.save(item.order);
+      statusChanged = true;
     }
 
-    return {
+    if (
+      allDone &&
+      (item.order.status === OrderStatus.PREPARING ||
+        item.order.status === OrderStatus.CONFIRMED)
+    ) {
+      item.order.status = OrderStatus.READY;
+      await this.orderRepo.save(item.order);
+      statusChanged = true;
+    }
+
+    const updatedOrder = await this.orderRepo.findOne({
+      where: { id: item.orderId },
+      relations: ['items', 'customer'],
+    });
+
+    const payload = {
       orderItemId,
       status,
       orderId: item.orderId,
-      order: await this.orderRepo.findOne({
-        where: { id: item.orderId },
-        relations: ['items', 'customer'],
-      }),
+      order: updatedOrder,
     };
+
+    this.kitchenGateway?.emitOrderItemStatus(payload);
+
+    if (statusChanged && updatedOrder) {
+      this.kitchenGateway?.emitOrderStatusUpdated(updatedOrder);
+      try {
+        if (updatedOrder.status === OrderStatus.READY) {
+          if (updatedOrder.customerId) {
+            await this.notificationsService?.createNotification(
+              updatedOrder.customerId,
+              `Đơn #${updatedOrder.orderCode} đã chế biến xong`,
+              'Tất cả món ăn của bạn đã sẵn sàng phục vụ / giao hàng.',
+            );
+          }
+          await this.notificationsService?.notifyRoles(
+            [UserRole.CASHIER, UserRole.ADMIN],
+            `Bếp hoàn tất đơn #${updatedOrder.orderCode}`,
+            'Đơn hàng đã sẵn sàng bàn giao hoặc phân công shipper.',
+          );
+        } else if (
+          updatedOrder.status === OrderStatus.PREPARING &&
+          updatedOrder.customerId
+        ) {
+          await this.notificationsService?.createNotification(
+            updatedOrder.customerId,
+            `Bếp đang chế biến đơn #${updatedOrder.orderCode}`,
+            'Đầu bếp đã bắt đầu chuẩn bị món ăn cho bạn.',
+          );
+        }
+      } catch (err) {
+        console.error('Lỗi gửi thông báo cập nhật KDS:', err);
+      }
+    }
+
+    return payload;
   }
 }

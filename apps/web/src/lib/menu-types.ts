@@ -17,6 +17,12 @@ export interface DishImage {
   isPrimary: boolean;
 }
 
+export interface DishPublicIngredient {
+  name: string;
+  qtyPerDish: number;
+  unit: string;
+}
+
 export interface Dish {
   id: string;
   name: string;
@@ -31,6 +37,7 @@ export interface Dish {
   category?: Category;
   region?: Region | null;
   images?: DishImage[];
+  ingredients?: DishPublicIngredient[];
 }
 
 export interface PaginatedDishes {

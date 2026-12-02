@@ -109,14 +109,20 @@ cp .env.example .env
 
 Kiểm tra và điều chỉnh các thông số trong `.env` (nếu cần):
 ```ini
-PORT=3001
-DB_HOST=localhost
-DB_PORT=5432
-DB_USER=amthuc
-DB_PASSWORD=amthuc_pass
-DB_NAME=amthuc_db
+API_PORT=3001
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_USER=amthuc
+POSTGRES_PASSWORD=amthuc_pass
+POSTGRES_DB=amthuc_db
 JWT_ACCESS_SECRET=your_jwt_secret_key_here
+JWT_REFRESH_SECRET=your_jwt_refresh_secret_here
 NEXT_PUBLIC_API_URL=http://localhost:3001
+NEXT_PUBLIC_WS_URL=http://localhost:3001
+RESTAURANT_LAT=10.0452
+RESTAURANT_LNG=105.7469
+DELIVERY_RADIUS_KM=5
+NOMINATIM_USER_AGENT=HuongQueAmThucMienTay/1.0 (contact@huongque.vn)
 ```
 
 ### 3. Cài đặt thư viện dependencies
@@ -168,13 +174,14 @@ Sau khi khởi chạy thành công:
 ## 📜 Các lệnh thao tác thường dùng
 
 ```bash
-# Kiểm tra định dạng mã nguồn
+# Kiểm tra định dạng mã nguồn & chạy kiểm thử
 pnpm lint
 pnpm format
+pnpm --filter api test
 
-# Type-check TypeScript toàn dự án
-pnpm --filter web typecheck
-pnpm --filter api typecheck
+# Build kiểm tra toàn dự án
+pnpm --filter api build
+pnpm --filter web build
 
 # Quản lý Database Migration
 pnpm --filter api migration:generate --name=TenMigrationMoi

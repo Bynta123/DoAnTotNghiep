@@ -1,13 +1,17 @@
-import { Logger, Module, OnModuleInit } from '@nestjs/common';
+import { forwardRef, Logger, Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { CartModule } from '../cart/cart.module';
+import { DeliveryModule } from '../delivery/delivery.module';
+import { InventoryModule } from '../inventory/inventory.module';
 import { LoyaltyModule } from '../loyalty/loyalty.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { Promotion } from '../promotions/entities/promotion.entity';
 import { PromotionsModule } from '../promotions/promotions.module';
 import { Address } from '../users/entities/address.entity';
 import { User } from '../users/user.entity';
 import { DiningTable } from '../tables/dining-table.entity';
+import { KitchenModule } from './kitchen/kitchen.module';
 import { OrderItem } from './order-item.entity';
 import { OrderStatusLog } from './order-status-log.entity';
 import { Order } from './order.entity';
@@ -28,6 +32,10 @@ import { OrdersService } from './orders.service';
     CartModule,
     PromotionsModule,
     LoyaltyModule,
+    NotificationsModule,
+    forwardRef(() => InventoryModule),
+    forwardRef(() => DeliveryModule),
+    forwardRef(() => KitchenModule),
   ],
   controllers: [OrdersController, AdminOrdersController],
   providers: [OrdersService],

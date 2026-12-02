@@ -19,8 +19,10 @@ import {
   Leaf,
   Loader2,
   MapPin,
+  MessageSquareQuote,
   Plus,
   Sparkles,
+  Star,
   Truck,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -38,6 +40,7 @@ import { useAuth } from '../context/auth-context';
 import { addToCart } from '../lib/cart-api';
 import { formatVnd, resolveUploadUrl } from '../lib/format';
 import { fetchCategories, fetchDishBySlug, fetchDishes } from '../lib/menu-api';
+import { fetchStoreReviews, type StoreReviewsSummary } from '../lib/reviews-api';
 import type { Category, Dish } from '../lib/menu-types';
 
 const HERO_BANNER_URL =
@@ -184,6 +187,9 @@ export default function HomePage() {
     FALLBACK_FEATURED_DISHES,
   );
   const [categories, setCategories] = useState<Category[]>([]);
+  const [storeReviews, setStoreReviews] = useState<StoreReviewsSummary | null>(
+    null,
+  );
   const [addingSlug, setAddingSlug] = useState<string | null>(null);
   const [addedSlug, setAddedSlug] = useState<string | null>(null);
 
@@ -203,6 +209,14 @@ export default function HomePage() {
       .then((cats) => {
         if (active && Array.isArray(cats)) {
           setCategories(cats.slice(0, 6));
+        }
+      })
+      .catch(() => {});
+
+    fetchStoreReviews(6)
+      .then((summary) => {
+        if (active && summary) {
+          setStoreReviews(summary);
         }
       })
       .catch(() => {});
@@ -662,6 +676,128 @@ export default function HomePage() {
                 );
               })}
             </StaggerContainer>
+          </div>
+        </section>
+
+        {/* ── ĐÁNH GIÁ CỬA HÀNG TỪ THỰC KHÁCH ── */}
+        <section className="py-20 sm:py-24 border-t border-white/10 relative">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6">
+            <ScrollReveal className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+              <div>
+                <p className="text-xs text-amber-400 tracking-[0.35em] uppercase mb-3 flex items-center gap-2">
+                  <MessageSquareQuote className="w-4 h-4" />
+                  <span>Cảm nhận thực khách</span>
+                </p>
+                <h2 className="font-serif text-3xl sm:text-4xl text-white font-normal leading-tight">
+                  Đánh giá về nhà hàng Hương Quê
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-4 px-5 py-3.5 rounded-2xl bg-white/[0.04] border border-amber-400/25 backdrop-blur-md self-start md:self-auto">
+                <div className="text-center">
+                  <p className="font-serif text-3xl font-bold text-amber-300 leading-none tabular-nums">
+                    {storeReviews && storeReviews.totalReviews > 0
+                      ? storeReviews.averageRating.toFixed(1)
+                      : '5.0'}
+                  </p>
+                  <p className="text-[10px] text-white/50 uppercase tracking-widest mt-1">
+                    trên 5.0
+                  </p>
+                </div>
+                <div className="h-9 w-px bg-white/10" />
+                <div>
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const avg =
+                        storeReviews && storeReviews.totalReviews > 0
+                          ? storeReviews.averageRating
+                          : 5;
+                      return (
+                        <Star
+                          key={star}
+                          className={`w-4 h-4 ${
+                            star <= Math.round(avg)
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-white/20'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                  <p className="text-xs text-white/65 mt-1">
+                    {storeReviews && storeReviews.totalReviews > 0
+                      ? `Từ ${storeReviews.totalReviews} đánh giá đã xác thực`
+                      : 'Chưa có đánh giá công khai — hãy là người đầu tiên!'}
+                  </p>
+                </div>
+              </div>
+            </ScrollReveal>
+
+            {storeReviews && storeReviews.items.length > 0 ? (
+              <StaggerContainer className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {storeReviews.items.map((rev) => (
+                  <StaggerItem key={rev.id}>
+                    <article className="h-full p-6 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-amber-400/30 transition flex flex-col justify-between gap-4">
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <Star
+                                key={star}
+                                className={`w-3.5 h-3.5 ${
+                                  star <= rev.rating
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-white/20'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <span className="text-[11px] text-white/40 tabular-nums">
+                            {new Date(rev.createdAt).toLocaleDateString('vi-VN')}
+                          </span>
+                        </div>
+                        <p className="text-sm text-white/80 leading-relaxed">
+                          &ldquo;
+                          {rev.comment || 'Không gian ấm cúng, món miền Tây rất chuẩn vị!'}
+                          &rdquo;
+                        </p>
+                      </div>
+
+                      <div className="space-y-3 pt-3 border-t border-white/10">
+                        <p className="text-xs font-semibold text-amber-200">
+                          {rev.user?.fullName || 'Thực khách Hương Quê'}
+                          <span className="ml-2 text-[10px] font-normal text-emerald-300/80 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                            Đã trải nghiệm
+                          </span>
+                        </p>
+                        {rev.adminReply && (
+                          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/20 text-xs text-amber-100/90">
+                            <p className="font-semibold text-amber-300 mb-0.5">
+                              Phản hồi từ Hương Quê:
+                            </p>
+                            <p>{rev.adminReply}</p>
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  </StaggerItem>
+                ))}
+              </StaggerContainer>
+            ) : (
+              <div className="p-8 rounded-2xl bg-white/[0.03] border border-white/10 text-center space-y-3">
+                <p className="text-sm text-white/70">
+                  Sau khi hoàn tất đơn hàng, bạn có thể gửi đánh giá trực tiếp cho cửa hàng và
+                  món ăn ngay trong trang chi tiết đơn hàng.
+                </p>
+                <Link
+                  href={user ? '/orders' : '/menu'}
+                  className="inline-flex items-center gap-2 text-xs font-semibold text-amber-300 hover:text-amber-200 underline"
+                >
+                  <span>{user ? 'Xem đơn hàng của bạn' : 'Khám phá thực đơn ngay'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
           </div>
         </section>
 

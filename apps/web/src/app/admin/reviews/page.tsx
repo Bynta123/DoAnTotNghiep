@@ -19,6 +19,7 @@ import { REVIEW_STATUS_LABEL } from '../../../lib/status';
 
 interface Review {
   id: string;
+  target?: 'DISH' | 'STORE';
   dishId: string | null;
   dish?: { name: string } | null;
   userId?: string;
@@ -47,6 +48,7 @@ export default function AdminReviewsPage() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState<'PENDING' | 'VISIBLE' | 'HIDDEN' | 'ALL'>('PENDING');
+  const [filterTarget, setFilterTarget] = useState<'ALL' | 'STORE' | 'DISH'>('ALL');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -63,8 +65,12 @@ export default function AdminReviewsPage() {
   const load = async () => {
     setLoading(true);
     try {
+      const params = new URLSearchParams();
+      if (filterStatus !== 'ALL') params.set('status', filterStatus);
+      if (filterTarget !== 'ALL') params.set('target', filterTarget);
+      const qs = params.toString();
       const data = await fetchApi<Review[]>(
-        `/reviews/admin/all${filterStatus !== 'ALL' ? `?status=${filterStatus}` : ''}`,
+        `/reviews/admin/all${qs ? `?${qs}` : ''}`,
       );
       setReviews(Array.isArray(data) ? data : []);
     } catch (err) {
@@ -79,7 +85,7 @@ export default function AdminReviewsPage() {
 
   useEffect(() => {
     if (user?.role === 'ADMIN') load();
-  }, [user, filterStatus]);
+  }, [user, filterStatus, filterTarget]);
 
   if (isLoading || !user || user.role !== 'ADMIN') return null;
 
@@ -151,37 +157,62 @@ export default function AdminReviewsPage() {
         </div>
       </div>
 
-      {/* Status tabs */}
-      <div className="bg-white p-2 rounded-2xl shadow-xs border border-slate-200/80 flex flex-wrap gap-1 w-fit">
-        {(
-          [
-            { key: 'PENDING', label: 'Chờ duyệt' },
-            { key: 'VISIBLE', label: 'Đã duyệt' },
-            { key: 'HIDDEN', label: 'Đã ẩn / Từ chối' },
-            { key: 'ALL', label: 'Tất cả' },
-          ] as const
-        ).map((tab) => {
-          const active = filterStatus === tab.key;
-          return (
+      {/* Status & Target tabs */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="bg-white p-2 rounded-2xl shadow-xs border border-slate-200/80 flex flex-wrap gap-1 w-fit">
+          {(
+            [
+              { key: 'PENDING', label: 'Chờ duyệt' },
+              { key: 'VISIBLE', label: 'Đã duyệt' },
+              { key: 'HIDDEN', label: 'Đã ẩn / Từ chối' },
+              { key: 'ALL', label: 'Tất cả' },
+            ] as const
+          ).map((tab) => {
+            const active = filterStatus === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilterStatus(tab.key)}
+                className={`relative px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                  active ? 'text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="reviews-tab-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-emerald-700 shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="bg-white p-2 rounded-2xl shadow-xs border border-slate-200/80 flex flex-wrap gap-1 w-fit">
+          {(
+            [
+              { key: 'ALL', label: 'Mọi loại' },
+              { key: 'STORE', label: 'Đánh giá cửa hàng' },
+              { key: 'DISH', label: 'Đánh giá món ăn' },
+            ] as const
+          ).map((tab) => (
             <button
               key={tab.key}
               type="button"
-              onClick={() => setFilterStatus(tab.key)}
-              className={`relative px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                active ? 'text-white' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              onClick={() => setFilterTarget(tab.key)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                filterTarget === tab.key
+                  ? 'bg-amber-500 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
-              {active && (
-                <motion.span
-                  layoutId="reviews-tab-pill"
-                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  className="absolute inset-0 rounded-xl bg-emerald-700 shadow-xs"
-                />
-              )}
-              <span className="relative z-10">{tab.label}</span>
+              {tab.label}
             </button>
-          );
-        })}
+          ))}
+        </div>
       </div>
 
       {/* Reviews grid */}
@@ -215,9 +246,24 @@ export default function AdminReviewsPage() {
               >
                 <div className="flex justify-between items-start gap-3">
                   <div>
-                    <p className="font-bold text-slate-900">
-                      {review.dish?.name || 'Đánh giá toàn đơn & phục vụ'}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-bold text-slate-900">
+                        {review.target === 'STORE' || !review.dishId
+                          ? 'Đánh giá cửa hàng Hương Quê'
+                          : review.dish?.name || 'Đánh giá món ăn'}
+                      </p>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          review.target === 'STORE' || !review.dishId
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-sky-50 text-sky-700'
+                        }`}
+                      >
+                        {review.target === 'STORE' || !review.dishId
+                          ? 'Cửa hàng'
+                          : 'Món ăn'}
+                      </span>
+                    </div>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {reviewerName} ·{' '}
                       <span className="tabular-nums">{formatDateTime(review.createdAt)}</span>

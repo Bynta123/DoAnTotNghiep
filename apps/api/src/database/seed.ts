@@ -375,11 +375,12 @@ async function seedDiningTables() {
 
 async function seedMembershipTiers() {
   const tierRepo = AppDataSource.getRepository(MembershipTier);
+  // Đồng bộ theo docs/ASSUMPTIONS.md: 1 điểm / 1.000đ ở hạng Đồng; 100 điểm = 1.000đ giảm giá
   const tiers = [
-    { name: 'Đồng', minPoints: 0, earnRate: 0.01 },
-    { name: 'Bạc', minPoints: 500, earnRate: 0.012 },
-    { name: 'Vàng', minPoints: 2000, earnRate: 0.015 },
-    { name: 'Kim Cương', minPoints: 5000, earnRate: 0.02 },
+    { name: 'Đồng', minPoints: 0, earnRate: 0.001 },
+    { name: 'Bạc', minPoints: 5000, earnRate: 0.0015 },
+    { name: 'Vàng', minPoints: 15000, earnRate: 0.002 },
+    { name: 'Kim Cương', minPoints: 50000, earnRate: 0.003 },
   ];
 
   console.log('🎖️ Đang seed các hạng thành viên...');
@@ -388,6 +389,14 @@ async function seedMembershipTiers() {
     if (!existing) {
       await tierRepo.save(tierRepo.create(t));
       console.log(`  + Hạng: ${t.name}`);
+    } else if (
+      Number(existing.earnRate) !== t.earnRate ||
+      Number(existing.minPoints) !== t.minPoints
+    ) {
+      existing.minPoints = t.minPoints;
+      existing.earnRate = t.earnRate;
+      await tierRepo.save(existing);
+      console.log(`  ~ Đồng bộ hạng: ${t.name} (minPoints=${t.minPoints}, earnRate=${t.earnRate})`);
     }
   }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   ChefHat,
   Clock,
+  Download,
   Flame,
   Loader2,
   MapPin,
@@ -39,12 +40,14 @@ import { useToast } from '../../../components/ui/toast';
 import { LUXURY_EASE } from '../../../components/motion/PageTransition';
 import { formatVnd } from '../../../lib/format';
 import { SITE_CONFIG } from '../../../lib/site-config';
+import { useSocket } from '../../../lib/use-socket';
 import {
   acknowledgeKitchenRequest,
   assignDelivery,
   confirmPayment,
   createKitchenRequest,
   createPayment,
+  downloadInvoicePdf,
   fetchAdminOrders,
   fetchInvoice,
   fetchShippers,
@@ -220,13 +223,61 @@ export default function AdminOrdersPage() {
     [activeStatus, appToast],
   );
 
+  const isStaffAllowed = Boolean(
+    user && (user.role === 'ADMIN' || user.role === 'CASHIER'),
+  );
+
+  const staffRooms = useMemo(() => {
+    if (!user) return [];
+    const r = ['staff'];
+    if (user.role === 'ADMIN') r.push('admin');
+    return r;
+  }, [user]);
+
+  const staffSocketEvents = useMemo(
+    () => ({
+      'order.created': (payload: unknown) => {
+        const order = payload as { orderCode?: string } | null;
+        if (order?.orderCode) {
+          appToast.info(`Đơn hàng mới #${order.orderCode} vừa được đặt`);
+        }
+        loadOrders(false);
+      },
+      'order.status.updated': () => {
+        loadOrders(false);
+      },
+      'order.item.status': () => {
+        loadOrders(false);
+      },
+      'inventory.low': (payload: unknown) => {
+        const ingredient = payload as {
+          name?: string;
+          stockQty?: number;
+          unit?: string;
+        } | null;
+        if (ingredient?.name) {
+          appToast.info(
+            `Cảnh báo tồn kho thấp: ${ingredient.name} (còn ${ingredient.stockQty} ${ingredient.unit})`,
+          );
+        }
+      },
+    }),
+    [appToast, loadOrders],
+  );
+
+  const { connected: wsConnected } = useSocket({
+    enabled: isStaffAllowed,
+    rooms: staffRooms,
+    events: staffSocketEvents,
+  });
+
   useEffect(() => {
-    if (user && (user.role === 'ADMIN' || user.role === 'CASHIER')) {
+    if (isStaffAllowed) {
       loadOrders(false);
-      const timer = setInterval(() => loadOrders(false), 10000);
+      const timer = setInterval(() => loadOrders(false), wsConnected ? 10000 : 6000);
       return () => clearInterval(timer);
     }
-  }, [user, loadOrders]);
+  }, [isStaffAllowed, loadOrders, wsConnected]);
 
   const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
     setActionLoading(orderId);
@@ -439,6 +490,22 @@ export default function AdminOrdersPage() {
     }
   };
 
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
+
+  const handleDownloadInvoicePdf = async (order: Order) => {
+    setDownloadingPdfId(order.id);
+    try {
+      await downloadInvoicePdf(order.id, order.orderCode);
+      appToast.success(`Đã tải hóa đơn PDF cho đơn #${order.orderCode}`);
+    } catch (err) {
+      appToast.error(
+        err instanceof Error ? err.message : 'Không thể tải hóa đơn PDF',
+      );
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
+
   // Lọc theo search + đẩy các đơn có cảnh báo từ bếp chưa đọc lên đầu danh sách
   const filteredOrders = orders
     .filter((o) => {
@@ -612,7 +679,10 @@ export default function AdminOrdersPage() {
               Bàn Thu Ngân & Điều Phối Đơn Hàng
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Xác nhận đơn, đối soát VietQR / tiền mặt, gửi yêu cầu bếp 2 chiều và điều phối shipper · Tự đồng bộ 10s
+              Xác nhận đơn, đối soát VietQR / tiền mặt, gửi yêu cầu bếp 2 chiều và điều phối shipper ·{' '}
+              <span className={wsConnected ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-medium'}>
+                {wsConnected ? 'Realtime Socket.IO' : 'Dự phòng 6s'}
+              </span>
             </p>
           </div>
         </div>
@@ -1215,6 +1285,20 @@ export default function AdminOrdersPage() {
                               <span>Xem / In Hóa Đơn</span>
                             </button>
 
+                            <button
+                              type="button"
+                              disabled={downloadingPdfId === order.id}
+                              onClick={() => handleDownloadInvoicePdf(order)}
+                              className="flex-1 min-w-[130px] px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 shadow-2xs disabled:opacity-50"
+                            >
+                              {downloadingPdfId === order.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Download className="w-3.5 h-3.5 text-emerald-700" />
+                              )}
+                              <span>Tải hóa đơn PDF</span>
+                            </button>
+
                             {!isPaid && (
                               <>
                                 <button
@@ -1787,19 +1871,32 @@ export default function AdminOrdersPage() {
                 </div>
               )}
 
-              <div className="flex items-center gap-2.5 pt-3 border-t border-slate-200">
+              <div className="flex items-center gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  disabled={downloadingPdfId === invoiceModalOrder.id}
+                  onClick={() => handleDownloadInvoicePdf(invoiceModalOrder)}
+                  className="flex-1 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-xs sm:text-sm transition inline-flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-50"
+                >
+                  {downloadingPdfId === invoiceModalOrder.id ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>Tải hóa đơn PDF</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="flex-1 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-sm transition inline-flex items-center justify-center gap-2 shadow-xs"
+                  className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-xl text-xs sm:text-sm transition inline-flex items-center justify-center gap-1.5 shadow-xs"
                 >
                   <Printer className="w-4 h-4" />
-                  <span>In Hóa Đơn (Print)</span>
+                  <span>In</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setInvoiceModalOrder(null)}
-                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-sm transition"
+                  className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs sm:text-sm transition"
                 >
                   Đóng
                 </button>
