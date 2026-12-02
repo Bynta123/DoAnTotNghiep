@@ -16,6 +16,11 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { UserRole } from '../users/enums/user-role.enum';
 import { CreateOrderDto } from './dto/create-order.dto';
+import {
+  CreateKitchenRequestDto,
+  TogglePriorityDto,
+  UpdateOrderItemNoteDto,
+} from './dto/kitchen-request.dto';
 import { QueryAdminOrdersDto } from './dto/query-admin-orders.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { OrdersService } from './orders.service';
@@ -69,6 +74,63 @@ export class OrdersController {
     return this.ordersService.updateStatus(
       id,
       dto.status,
+      user.sub,
+      user.role,
+    );
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.CASHIER, UserRole.KITCHEN)
+  @Post(':id/kitchen-requests')
+  addKitchenRequest(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateKitchenRequestDto,
+  ) {
+    return this.ordersService.addKitchenRequest(id, dto, user.sub, user.role);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.CASHIER)
+  @Patch(':id/priority')
+  togglePriority(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TogglePriorityDto,
+  ) {
+    return this.ordersService.togglePriority(
+      id,
+      dto.isPriority,
+      user.sub,
+      user.role,
+    );
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.CASHIER, UserRole.KITCHEN)
+  @Patch(':id/kitchen-requests/:requestId/acknowledge')
+  acknowledgeKitchenRequest(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('requestId') requestId: string,
+  ) {
+    return this.ordersService.acknowledgeKitchenRequest(
+      id,
+      requestId,
+      user.sub,
+      user.role,
+    );
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.CASHIER)
+  @Patch(':id/items/:itemId/note')
+  updateItemNote(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body() dto: UpdateOrderItemNoteDto,
+  ) {
+    return this.ordersService.updateOrderItemNote(
+      id,
+      itemId,
+      dto.note,
       user.sub,
       user.role,
     );

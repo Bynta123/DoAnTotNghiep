@@ -16,10 +16,12 @@ import {
   LogOut,
   Mail,
   MapPin,
+  Navigation,
   Package,
   Pencil,
   Phone,
   Plus,
+  Search,
   ShieldCheck,
   Star,
   Trash2,
@@ -35,7 +37,12 @@ import {
   StaggerItem,
 } from '../../../components/motion';
 import { useAuth } from '../../../context/auth-context';
-import { fetchApi } from '../../../lib/api-client';
+import { ApiError, fetchApi } from '../../../lib/api-client';
+import {
+  geocodeAddress,
+  reverseGeocode,
+  type GeocodeCandidate,
+} from '../../../lib/delivery-api';
 import { fetchMyOrders } from '../../../lib/orders-api';
 
 interface Address {
@@ -99,6 +106,7 @@ export default function ProfilePage() {
   // Form thông tin cá nhân
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [profileMsg, setProfileMsg] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -118,6 +126,11 @@ export default function ProfilePage() {
   const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
   const [addrLabel, setAddrLabel] = useState('Nhà riêng');
   const [addrFull, setAddrFull] = useState('');
+  const [addrLat, setAddrLat] = useState('');
+  const [addrLng, setAddrLng] = useState('');
+  const [geoLoading, setGeoLoading] = useState(false);
+  const [geoResults, setGeoResults] = useState<GeocodeCandidate[]>([]);
+  const [geoHint, setGeoHint] = useState<string | null>(null);
   const [addrIsDefault, setAddrIsDefault] = useState(false);
   const [addressLoading, setAddressLoading] = useState(false);
   const [settingDefaultId, setSettingDefaultId] = useState<string | null>(null);
@@ -172,6 +185,7 @@ export default function ProfilePage() {
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileMsg(null);
+    setPhoneError(null);
     setIsUpdatingProfile(true);
 
     try {
@@ -185,11 +199,16 @@ export default function ProfilePage() {
       toast.success('Đã lưu thay đổi hồ sơ');
       setTimeout(() => setProfileJustSaved(false), 2200);
     } catch (err: unknown) {
+      const status = err instanceof ApiError ? err.status : undefined;
       const message =
-        err instanceof Error
+        err instanceof Error && err.message
           ? err.message
           : 'Cập nhật thất bại, vui lòng thử lại';
-      setProfileMsg({ type: 'error', text: message });
+      if (status === 409 || /điện thoại|phone/i.test(message)) {
+        setPhoneError(message);
+      } else {
+        setProfileMsg({ type: 'error', text: message });
+      }
       toast.error(message);
     } finally {
       setIsUpdatingProfile(false);
@@ -200,6 +219,10 @@ export default function ProfilePage() {
     setEditingAddressId(null);
     setAddrLabel('Nhà riêng');
     setAddrFull('');
+    setAddrLat('');
+    setAddrLng('');
+    setGeoResults([]);
+    setGeoHint(null);
     setAddrIsDefault(addresses.length === 0);
     setIsFormOpen(true);
   };
@@ -208,6 +231,10 @@ export default function ProfilePage() {
     setEditingAddressId(addr.id);
     setAddrLabel(addr.label || 'Nhà riêng');
     setAddrFull(addr.fullAddress || '');
+    setAddrLat(addr.lat != null ? String(addr.lat) : '');
+    setAddrLng(addr.lng != null ? String(addr.lng) : '');
+    setGeoResults([]);
+    setGeoHint(null);
     setAddrIsDefault(Boolean(addr.isDefault));
     setIsFormOpen(true);
   };
@@ -217,33 +244,161 @@ export default function ProfilePage() {
     setEditingAddressId(null);
     setAddrLabel('Nhà riêng');
     setAddrFull('');
+    setAddrLat('');
+    setAddrLng('');
+    setGeoResults([]);
+    setGeoHint(null);
     setAddrIsDefault(false);
+  };
+
+  const handleGeocodeAddress = async () => {
+    if (!addrFull.trim()) {
+      setGeoHint('Vui lòng nhập địa chỉ chi tiết trước khi tìm tọa độ.');
+      return;
+    }
+    setGeoLoading(true);
+    setGeoHint(null);
+    try {
+      const res = await geocodeAddress(addrFull.trim());
+      setGeoResults(res.results || []);
+      if (res.results?.length) {
+        setAddrLat(String(Number(res.results[0].lat.toFixed(6))));
+        setAddrLng(String(Number(res.results[0].lng.toFixed(6))));
+        setGeoHint(
+          `Đã tìm thấy ${res.results.length} vị trí khớp. Bạn có thể chọn bên dưới hoặc chỉnh tọa độ thủ công.`,
+        );
+      } else {
+        setGeoHint(
+          res.message ||
+            'Không tìm thấy tọa độ tự động. Bạn có thể nhập thủ công hoặc dùng tọa độ mẫu gần quán.',
+        );
+      }
+    } catch {
+      setGeoHint(
+        'Không thể kết nối bản đồ lúc này. Bạn có thể nhập tọa độ thủ công hoặc chọn tọa độ mẫu.',
+      );
+    } finally {
+      setGeoLoading(false);
+    }
+  };
+
+  const resolveAddressFromCoordinates = async (
+    lat: number,
+    lng: number,
+    sourceLabel: string,
+  ) => {
+    setGeoLoading(true);
+    setGeoHint(null);
+    try {
+      const rev = await reverseGeocode(lat, lng);
+      if (rev.address) {
+        setAddrFull(rev.address);
+      }
+      const quoteNote = rev.quote
+        ? rev.quote.available
+          ? ` · Cách quán ${rev.quote.distanceKm} km (phí giao ${(rev.quote.shippingFee ?? 0).toLocaleString('vi-VN')}đ)`
+          : ` · Ngoài phạm vi 5 km (${rev.quote.distanceKm} km)`
+        : '';
+      if (rev.address) {
+        setGeoHint(`${sourceLabel} & tự điền địa chỉ gần nhất${quoteNote}`);
+      } else {
+        setGeoHint(
+          `${rev.message || 'Đã lấy tọa độ nhưng chưa tra được tên đường'}${quoteNote}`,
+        );
+      }
+    } catch {
+      setGeoHint(
+        `${sourceLabel} (${lat.toFixed(5)}, ${lng.toFixed(5)}), nhưng chưa thể tra địa chỉ tự động. Bạn có thể tự nhập địa chỉ.`,
+      );
+    } finally {
+      setGeoLoading(false);
+    }
+  };
+
+  const handleUseBrowserGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoHint('Trình duyệt không hỗ trợ định vị GPS.');
+      return;
+    }
+    setGeoLoading(true);
+    setGeoHint('Đang lấy tọa độ GPS từ thiết bị...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setAddrLat(String(lat));
+        setAddrLng(String(lng));
+        void resolveAddressFromCoordinates(lat, lng, 'Đã lấy GPS hiện tại');
+      },
+      () => {
+        setGeoHint(
+          'Không thể lấy GPS (vui lòng cấp quyền vị trí cho trình duyệt) hoặc nhập tọa độ thủ công.',
+        );
+        setGeoLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  const handleReverseFromInputs = async () => {
+    const lat = Number(addrLat);
+    const lng = Number(addrLng);
+    if (
+      addrLat.trim() === '' ||
+      addrLng.trim() === '' ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng)
+    ) {
+      setGeoHint('Vui lòng nhập đầy đủ Vĩ độ (lat) và Kinh độ (lng) trước.');
+      return;
+    }
+    await resolveAddressFromCoordinates(lat, lng, 'Đã tra từ tọa độ');
+  };
+
+  const handleUseMockNearbyCoords = () => {
+    // Tọa độ mẫu tại Ninh Kiều, Cần Thơ (cách quán ~1.5 km) dùng khi không có mạng Nominatim
+    const lat = 10.0365;
+    const lng = 105.7582;
+    setAddrLat(String(lat));
+    setAddrLng(String(lng));
+    void resolveAddressFromCoordinates(lat, lng, 'Đã chọn tọa độ mẫu Ninh Kiều');
   };
 
   const handleSaveAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!addrFull.trim()) return;
 
+    const parsedLat = addrLat.trim() !== '' ? Number(addrLat) : undefined;
+    const parsedLng = addrLng.trim() !== '' ? Number(addrLng) : undefined;
+    if (
+      (parsedLat !== undefined && (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90)) ||
+      (parsedLng !== undefined && (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180))
+    ) {
+      toast.error('Tọa độ vĩ độ/kinh độ không hợp lệ');
+      return;
+    }
+
     setAddressLoading(true);
     try {
+      const payload = {
+        label: addrLabel.trim() || 'Nhà riêng',
+        fullAddress: addrFull.trim(),
+        isDefault: addrIsDefault,
+        ...(parsedLat !== undefined && parsedLng !== undefined
+          ? { lat: parsedLat, lng: parsedLng }
+          : {}),
+      };
+
       if (editingAddressId) {
         await fetchApi(`/users/me/addresses/${editingAddressId}`, {
           method: 'PATCH',
-          body: JSON.stringify({
-            label: addrLabel.trim() || 'Nhà riêng',
-            fullAddress: addrFull.trim(),
-            isDefault: addrIsDefault,
-          }),
+          body: JSON.stringify(payload),
         });
         toast.success('Đã cập nhật địa chỉ giao hàng');
       } else {
         await fetchApi('/users/me/addresses', {
           method: 'POST',
-          body: JSON.stringify({
-            label: addrLabel.trim() || 'Nhà riêng',
-            fullAddress: addrFull.trim(),
-            isDefault: addrIsDefault,
-          }),
+          body: JSON.stringify(payload),
         });
         toast.success('Đã thêm địa chỉ giao hàng mới');
       }
@@ -564,16 +719,37 @@ export default function ProfilePage() {
                   Số điện thoại
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-amber-300/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Phone
+                    className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${
+                      phoneError ? 'text-red-400' : 'text-amber-300/60'
+                    }`}
+                  />
                   <input
                     id="profile-phone"
                     type="tel"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (phoneError) setPhoneError(null);
+                    }}
                     placeholder="0901234567"
-                    className="w-full pl-10 pr-4 py-2.5 border border-white/15 bg-white/[0.04] hover:border-white/25 text-white placeholder-white/30 rounded-xl text-sm focus:border-amber-400/70 focus:ring-2 focus:ring-amber-400/35 outline-none transition"
+                    aria-invalid={Boolean(phoneError)}
+                    className={`w-full pl-10 pr-4 py-2.5 border bg-white/[0.04] text-white placeholder-white/30 rounded-xl text-sm outline-none transition ${
+                      phoneError
+                        ? 'border-red-400 focus:border-red-400 focus:ring-2 focus:ring-red-400/40'
+                        : 'border-white/15 hover:border-white/25 focus:border-amber-400/70 focus:ring-2 focus:ring-amber-400/35'
+                    }`}
                   />
                 </div>
+                {phoneError && (
+                  <p
+                    className="mt-1.5 text-xs text-red-300 flex items-center gap-1.5"
+                    role="alert"
+                  >
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-red-400" />
+                    <span>{phoneError}</span>
+                  </p>
+                )}
               </div>
 
               {/* Submit Button with Loading / Success States */}
@@ -723,6 +899,106 @@ export default function ProfilePage() {
                       />
                     </div>
 
+                    {/* Tìm tọa độ (Nominatim / GPS / Nhập tay) */}
+                    <div className="space-y-2.5 pt-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={geoLoading}
+                          onClick={handleGeocodeAddress}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/35 text-xs font-semibold transition disabled:opacity-50"
+                        >
+                          {geoLoading ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Search className="w-3.5 h-3.5" />
+                          )}
+                          <span>Tìm tọa độ tự động</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={geoLoading}
+                          onClick={handleUseBrowserGps}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-400/35 text-xs font-semibold transition disabled:opacity-50"
+                        >
+                          <Navigation className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>Lấy GPS & địa chỉ gần đây</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={geoLoading || !addrLat.trim() || !addrLng.trim()}
+                          onClick={handleReverseFromInputs}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 border border-white/15 text-xs font-medium transition disabled:opacity-40"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-amber-300" />
+                          <span>Tra địa chỉ từ tọa độ</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={geoLoading}
+                          onClick={handleUseMockNearbyCoords}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/70 border border-white/10 text-xs transition disabled:opacity-40"
+                        >
+                          <span>Tọa độ mẫu (Ninh Kiều)</span>
+                        </button>
+                      </div>
+
+                      {geoHint && (
+                        <p className="text-[11px] text-amber-200/80">{geoHint}</p>
+                      )}
+
+                      {geoResults.length > 0 && (
+                        <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                          {geoResults.map((cand, idx) => (
+                            <button
+                              key={`${cand.lat}-${cand.lng}-${idx}`}
+                              type="button"
+                              onClick={() => {
+                                setAddrLat(String(Number(cand.lat.toFixed(6))));
+                                setAddrLng(String(Number(cand.lng.toFixed(6))));
+                                setGeoHint('Đã chọn tọa độ từ gợi ý bản đồ.');
+                              }}
+                              className="w-full text-left px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-amber-500/15 border border-white/10 hover:border-amber-400/40 text-xs text-white/85 transition"
+                            >
+                              <p className="line-clamp-1 font-medium">{cand.displayName}</p>
+                              <p className="text-[10px] text-amber-300/80 font-mono mt-0.5">
+                                {cand.lat.toFixed(5)}, {cand.lng.toFixed(5)}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-medium text-white/60 mb-1">
+                            Vĩ độ (Latitude)
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            value={addrLat}
+                            onChange={(e) => setAddrLat(e.target.value)}
+                            placeholder="VD: 10.0365"
+                            className="w-full px-3 py-2 border border-white/15 bg-white/[0.04] text-white placeholder-white/30 rounded-xl text-xs font-mono focus:border-amber-400/70 focus:ring-2 focus:ring-amber-400/35 outline-none transition"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-white/60 mb-1">
+                            Kinh độ (Longitude)
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            value={addrLng}
+                            onChange={(e) => setAddrLng(e.target.value)}
+                            placeholder="VD: 105.7582"
+                            className="w-full px-3 py-2 border border-white/15 bg-white/[0.04] text-white placeholder-white/30 rounded-xl text-xs font-mono focus:border-amber-400/70 focus:ring-2 focus:ring-amber-400/35 outline-none transition"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
                     <div className="flex justify-end gap-2.5 pt-1">
                       <button
                         type="button"
@@ -827,6 +1103,17 @@ export default function ProfilePage() {
                               <p className="text-white/70 text-xs sm:text-sm leading-relaxed flex items-start gap-1.5">
                                 <MapPin className="w-3.5 h-3.5 text-amber-400/70 shrink-0 mt-0.5" />
                                 <span>{addr.fullAddress}</span>
+                              </p>
+                              <p className="text-[11px] font-mono">
+                                {addr.lat != null && addr.lng != null ? (
+                                  <span className="text-emerald-300/80">
+                                    Tọa độ: {Number(addr.lat).toFixed(5)}, {Number(addr.lng).toFixed(5)}
+                                  </span>
+                                ) : (
+                                  <span className="text-amber-300/80">
+                                    Chưa có tọa độ — bấm Sửa để cập nhật trước khi đặt giao hàng
+                                  </span>
+                                )}
                               </p>
                             </div>
                           </div>

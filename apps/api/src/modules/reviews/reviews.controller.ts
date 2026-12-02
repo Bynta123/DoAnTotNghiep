@@ -33,6 +33,12 @@ export class ReviewsController {
   }
 
   @Public()
+  @Get('store')
+  getStoreReviews(@Query('limit') limit?: string) {
+    return this.reviewsService.getStoreReviews(limit ? Number(limit) : 12);
+  }
+
+  @Public()
   @Get('dish/:dishId')
   getByDish(@Param('dishId', ParseUUIDPipe) dishId: string) {
     return this.reviewsService.getByDish(dishId);
@@ -40,8 +46,11 @@ export class ReviewsController {
 
   @Roles(UserRole.ADMIN)
   @Get('admin/all')
-  findAll(@Query('status') status?: string) {
-    return this.reviewsService.findAll(status);
+  findAll(
+    @Query('status') status?: string,
+    @Query('target') target?: string,
+  ) {
+    return this.reviewsService.findAll(status, target);
   }
 
   @Roles(UserRole.ADMIN)

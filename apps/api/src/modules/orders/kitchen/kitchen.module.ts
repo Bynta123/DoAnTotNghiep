@@ -1,9 +1,10 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { OrderItem } from '../order-item.entity';
 import { Order } from '../order.entity';
+import { NotificationsModule } from '../../notifications/notifications.module';
 import { KitchenGateway } from './kitchen.gateway';
 import { KitchenService } from './kitchen.service';
 import { KitchenController } from './kitchen.controller';
@@ -12,6 +13,7 @@ import { WsJwtGuard } from './ws-jwt.guard';
 @Module({
   imports: [
     TypeOrmModule.forFeature([OrderItem, Order]),
+    forwardRef(() => NotificationsModule),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

@@ -53,8 +53,8 @@ export class OrderItem extends BaseEntity {
   @Column()
   quantity: number;
 
-  @Column({ nullable: true })
-  note: string;
+  @Column({ type: 'varchar', nullable: true })
+  note: string | null;
 
   // Trạng thái xử lý ở bếp (KDS - Phase 4)
   @Column({

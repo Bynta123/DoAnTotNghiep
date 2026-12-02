@@ -6,7 +6,7 @@ import {
   JoinColumn,
 } from 'typeorm';
 import { BaseEntity } from '../../database/base.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { Dish } from '../menu/dish.entity';
 import { Order } from '../orders/order.entity';
 
@@ -16,9 +16,14 @@ export enum ReviewStatus {
   HIDDEN = 'HIDDEN',     // Ẩn
 }
 
+export enum ReviewTarget {
+  DISH = 'DISH',         // Đánh giá món ăn
+  STORE = 'STORE',       // Đánh giá cửa hàng
+}
+
 /**
- * UNIQUE (user_id, order_id, dish_id) ngăn đánh giá trùng
- * Constraint phức tạp này sẽ được tạo trong migration
+ * UNIQUE (user_id, order_id, dish_id) cho đánh giá món
+ * UNIQUE (user_id, order_id) WHERE target = 'STORE' cho đánh giá cửa hàng
  */
 @Entity('reviews')
 @Index(['dishId'])
@@ -30,9 +35,17 @@ export class Review extends BaseEntity {
   @JoinColumn({ name: 'user_id' })
   user: User;
 
-  // nullable: có thể đánh giá tổng về quán (dish_id = null)
+  @Column({
+    type: 'enum',
+    enum: ReviewTarget,
+    enumName: 'review_target_enum',
+    default: ReviewTarget.DISH,
+  })
+  target: ReviewTarget;
+
+  // nullable: có thể đánh giá tổng về quán (dish_id = null, target = STORE)
   @Column({ name: 'dish_id', nullable: true })
-  dishId: string;
+  dishId: string | null;
 
   @ManyToOne(() => Dish, (dish) => dish.reviews, { nullable: true })
   @JoinColumn({ name: 'dish_id' })

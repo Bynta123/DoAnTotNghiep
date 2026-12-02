@@ -158,6 +158,28 @@ export default function DishDetailPage() {
                 </div>
               )}
 
+              {dish.ingredients && dish.ingredients.length > 0 && (
+                <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                    <Sprout className="w-4 h-4 text-emerald-400" />
+                    <span>Thành phần nguyên liệu (1 phần)</span>
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {dish.ingredients.map((ing, idx) => (
+                      <span
+                        key={`${ing.name}-${idx}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-100"
+                      >
+                        <span className="font-medium">{ing.name}</span>
+                        <span className="text-emerald-300/80 font-mono text-[11px]">
+                          {Number(ing.qtyPerDish)} {ing.unit}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <p className="text-xs text-white/40">
                 Đã phục vụ {dish.soldCount.toLocaleString('vi-VN')} phần
               </p>

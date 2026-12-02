@@ -220,7 +220,7 @@ export default function LoyaltyPage() {
                       {loyalty.tier.discountPercent != null ? (
                         <>Đặc quyền: Giảm <strong className="text-amber-300 font-bold">{loyalty.tier.discountPercent}%</strong> mỗi đơn hàng</>
                       ) : (
-                        <>Tích <strong className="text-amber-300 font-bold">{Math.max(1, Math.round(Number(loyalty.tier.earnRate ?? 0.0001) * 10000))}</strong> điểm / 10.000đ</>
+                        <>Tích <strong className="text-amber-300 font-bold">{Number((Number(loyalty.tier.earnRate ?? 0.001) * 1000).toFixed(2))}</strong> điểm / 1.000đ</>
                       )}
                     </p>
                   )}
@@ -268,9 +268,9 @@ export default function LoyaltyPage() {
                   </p>
                 </div>
                 <div className="border-l border-white/20 pl-6">
-                  <p className="text-white/60">Điểm có thể đổi voucher</p>
+                  <p className="text-white/60">Giá trị quy đổi giảm giá</p>
                   <p className="font-bold text-sm text-amber-300">
-                    {(loyalty.pointsBalance ?? loyalty.points ?? 0).toLocaleString('vi-VN')} điểm
+                    {formatVnd((loyalty.pointsBalance ?? loyalty.points ?? 0) * 10)}
                   </p>
                 </div>
               </div>
@@ -309,7 +309,7 @@ export default function LoyaltyPage() {
                       <p className="text-xs font-semibold text-emerald-400 mt-1">
                         {tier.discountPercent != null
                           ? `Giảm ${tier.discountPercent}% mỗi đơn`
-                          : `Tích ${Math.max(1, Math.round(Number(tier.earnRate ?? 0.0001) * 10000))} điểm / 10k`}
+                          : `Tích ${Number((Number(tier.earnRate ?? 0.001) * 1000).toFixed(2))} điểm / 1.000đ`}
                       </p>
                     </div>
                   ))}
@@ -398,9 +398,9 @@ export default function LoyaltyPage() {
                 <span>Quy chế tích điểm Hương Quê</span>
               </h3>
               <ul className="text-white/60 text-xs space-y-1.5">
-                <li>• Mỗi 10.000đ chi tiêu = 1 điểm tích lũy</li>
+                <li>• Hạng Đồng tích 1 điểm cho mỗi 1.000đ chi tiêu (tăng dần lên đến 3 điểm / 1.000đ ở hạng Kim Cương)</li>
                 <li>• Điểm được tự động cộng sau khi đơn hàng hoàn tất</li>
-                <li>• Đổi 100 điểm = giảm 10.000đ trực tiếp vào đơn tiếp theo</li>
+                <li>• Quy đổi: 100 điểm = giảm 1.000đ trực tiếp vào đơn tiếp theo (1 điểm = 10đ)</li>
                 <li>• Hạng thành viên thăng cấp tự động dựa trên tổng điểm tích lũy trọn đời</li>
               </ul>
             </div>

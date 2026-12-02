@@ -1,7 +1,10 @@
 import {
   BadRequestException,
+  forwardRef,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -9,45 +12,19 @@ import { Repository } from 'typeorm';
 import { Delivery, DeliveryStatus } from './delivery.entity';
 import { Order, OrderFulfillment, OrderStatus } from '../orders/order.entity';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { InventoryService } from '../inventory/inventory.service';
+import { KitchenGateway } from '../orders/kitchen/kitchen.gateway';
 import { DeliveryQuoteDto } from './dto/delivery-quote.dto';
 import {
   AssignDeliveryDto,
   UpdateDeliveryStatusDto,
 } from './dto/delivery-action.dto';
-
-/**
- * Tính khoảng cách Haversine (đường chim bay) giữa 2 tọa độ
- * Đủ chính xác cho bán kính 5km phục vụ demo
- */
-function haversineKm(
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number,
-): number {
-  const R = 6371; // Bán kính Trái Đất (km)
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) *
-      Math.sin(dLng / 2);
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-/**
- * Tính phí giao hàng theo mốc km
- * < 2km: 15,000 VND
- * 2–4km: 25,000 VND
- * 4–5km: 35,000 VND
- */
-function calcShippingFee(distKm: number): number {
-  if (distKm <= 2) return 15_000;
-  if (distKm <= 4) return 25_000;
-  return 35_000;
-}
+import {
+  DeliveryQuoteResult,
+  evaluateDeliveryQuote,
+} from './delivery.util';
+import { GeocodingService } from './geocoding.service';
 
 @Injectable()
 export class DeliveryService {
@@ -63,35 +40,120 @@ export class DeliveryService {
     @InjectRepository(Order)
     private readonly orderRepo: Repository<Order>,
     private readonly loyaltyService: LoyaltyService,
+    @Optional()
+    @Inject(forwardRef(() => KitchenGateway))
+    private readonly kitchenGateway?: KitchenGateway,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
+    @Optional()
+    private readonly geocodingService?: GeocodingService,
+    @Optional()
+    @Inject(forwardRef(() => InventoryService))
+    private readonly inventoryService?: InventoryService,
   ) {
-    this.restaurantLat = config.get<number>('RESTAURANT_LAT', 10.0452);
-    this.restaurantLng = config.get<number>('RESTAURANT_LNG', 105.7469);
-    this.radiusKm = config.get<number>('DELIVERY_RADIUS_KM', 5);
+    this.restaurantLat = Number(config.get('RESTAURANT_LAT', 10.0452));
+    this.restaurantLng = Number(config.get('RESTAURANT_LNG', 105.7469));
+    this.radiusKm = Number(config.get('DELIVERY_RADIUS_KM', 5));
+  }
+
+  getDeliveryConfig() {
+    return {
+      restaurantLat: this.restaurantLat,
+      restaurantLng: this.restaurantLng,
+      radiusKm: this.radiusKm,
+      feeTiers: [
+        { maxKm: 2, fee: 15_000 },
+        { maxKm: 4, fee: 25_000 },
+        { maxKm: this.radiusKm, fee: 35_000 },
+      ],
+    };
   }
 
   /**
-   * Báo giá ship: trả về khoảng cách + phí hoặc báo từ chối nếu > 5km
+   * Tính báo giá giao hàng từ tọa độ (dùng chung cho DeliveryController và OrdersService)
    */
-  quote(dto: DeliveryQuoteDto) {
-    const dist = haversineKm(
+  quoteByCoordinates(lat: number, lng: number): DeliveryQuoteResult {
+    return evaluateDeliveryQuote(
       this.restaurantLat,
       this.restaurantLng,
-      dto.lat,
-      dto.lng,
+      this.radiusKm,
+      lat,
+      lng,
     );
+  }
 
-    if (dist > this.radiusKm) {
+  /**
+   * Geocoding địa chỉ -> tọa độ bằng Nominatim
+   */
+  async geocodeAddress(address: string) {
+    if (!this.geocodingService) {
       return {
-        available: false,
-        distanceKm: Math.round(dist * 10) / 10,
-        message: `Địa chỉ vượt quá phạm vi giao hàng ${this.radiusKm}km`,
+        results: [],
+        cached: false,
+        fallbackUsed: true,
+        message: 'Dịch vụ geocoding chưa khả dụng',
+      };
+    }
+    return this.geocodingService.geocode(address);
+  }
+
+  /**
+   * Reverse Geocoding: tọa độ (lat, lng) -> địa chỉ gần nhất + báo giá giao hàng 5km
+   */
+  async reverseGeocodeCoordinates(lat: number, lng: number) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      throw new BadRequestException('Tọa độ lat/lng không hợp lệ');
+    }
+
+    const quote = this.quoteByCoordinates(lat, lng);
+    if (!this.geocodingService) {
+      return {
+        address: null,
+        displayName: null,
+        lat,
+        lng,
+        cached: false,
+        fallbackUsed: true,
+        message: 'Dịch vụ reverse geocoding chưa khả dụng',
+        quote,
       };
     }
 
+    const rev = await this.geocodingService.reverseGeocode(lat, lng);
     return {
-      available: true,
-      distanceKm: Math.round(dist * 10) / 10,
-      shippingFee: calcShippingFee(dist),
+      ...rev,
+      quote,
+    };
+  }
+
+  /**
+   * Báo giá ship: hỗ trợ truyền trực tiếp lat/lng hoặc chỉ address (tự geocode)
+   */
+  async quote(dto: DeliveryQuoteDto): Promise<
+    DeliveryQuoteResult & { lat?: number; lng?: number }
+  > {
+    let lat = dto.lat;
+    let lng = dto.lng;
+
+    if ((lat == null || lng == null) && dto.address) {
+      const geo = await this.geocodeAddress(dto.address);
+      if (geo.results.length > 0) {
+        lat = geo.results[0].lat;
+        lng = geo.results[0].lng;
+      }
+    }
+
+    if (lat == null || lng == null) {
+      throw new BadRequestException(
+        'Vui lòng cung cấp tọa độ (lat, lng) hoặc địa chỉ hợp lệ để tính phí giao hàng',
+      );
+    }
+
+    const result = this.quoteByCoordinates(Number(lat), Number(lng));
+    return {
+      ...result,
+      lat: Number(lat),
+      lng: Number(lng),
     };
   }
 
@@ -126,7 +188,27 @@ export class DeliveryService {
     order.status = OrderStatus.DELIVERING;
     await this.orderRepo.save(order);
 
-    return this.deliveryRepo.save(delivery);
+    const savedDelivery = await this.deliveryRepo.save(delivery);
+
+    this.kitchenGateway?.emitOrderStatusUpdated(order);
+    try {
+      await this.notificationsService?.createNotification(
+        dto.shipperId,
+        `Được phân công giao đơn #${order.orderCode}`,
+        `Vui lòng nhận món tại quán và giao đến: ${order.deliveryAddress || 'địa chỉ khách hàng'}.`,
+      );
+      if (order.customerId) {
+        await this.notificationsService?.createNotification(
+          order.customerId,
+          `Đơn #${order.orderCode} đang được giao`,
+          'Tài xế đã nhận đơn và đang trên đường giao đến bạn.',
+        );
+      }
+    } catch (err) {
+      console.error('Lỗi gửi thông báo phân công giao hàng:', err);
+    }
+
+    return savedDelivery;
   }
 
   /**
@@ -156,13 +238,59 @@ export class DeliveryService {
       delivery.order.status = OrderStatus.CANCELLED;
       await this.orderRepo.save(delivery.order);
       try {
+        await this.inventoryService?.restoreForOrder(
+          delivery.order.id,
+          delivery.shipperId,
+        );
+      } catch (err) {
+        console.error('Lỗi hoàn kho khi giao hàng thất bại:', err);
+      }
+      try {
         await this.loyaltyService.refundPointsFromCancelledOrder(delivery.order.id);
       } catch (err) {
         console.error('Lỗi hoàn điểm khi giao hàng thất bại:', err);
       }
     }
 
-    return this.deliveryRepo.save(delivery);
+    const saved = await this.deliveryRepo.save(delivery);
+
+    this.kitchenGateway?.emitOrderStatusUpdated(delivery.order);
+    try {
+      if (delivery.order?.customerId) {
+        const msgMap: Partial<Record<DeliveryStatus, { title: string; body: string }>> = {
+          [DeliveryStatus.ASSIGNED]: {
+            title: `Đã phân công tài xế cho đơn #${delivery.order.orderCode}`,
+            body: 'Tài xế đã nhận đơn và chuẩn bị lấy món tại quán.',
+          },
+          [DeliveryStatus.DELIVERING]: {
+            title: `Đang giao đơn #${delivery.order.orderCode}`,
+            body: 'Tài xế đang trên đường giao hàng đến bạn.',
+          },
+          [DeliveryStatus.DELIVERED]: {
+            title: `Giao thành công đơn #${delivery.order.orderCode}`,
+            body: 'Chúc quý khách ngon miệng! Đừng quên để lại đánh giá cho Hương Quê nhé.',
+          },
+          [DeliveryStatus.FAILED]: {
+            title: `Giao không thành công đơn #${delivery.order.orderCode}`,
+            body: dto.failReason
+              ? `Lý do: ${dto.failReason}`
+              : 'Đơn giao hàng không thành công và đã được hủy.',
+          },
+        };
+        const info = msgMap[dto.status];
+        if (info) {
+          await this.notificationsService?.createNotification(
+            delivery.order.customerId,
+            info.title,
+            info.body,
+          );
+        }
+      }
+    } catch (err) {
+      console.error('Lỗi gửi thông báo cập nhật giao hàng:', err);
+    }
+
+    return saved;
   }
 
   /** Lấy danh sách đơn của shipper đang đăng nhập */

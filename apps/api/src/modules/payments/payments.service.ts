@@ -1,15 +1,23 @@
 import {
   BadRequestException,
+  ForbiddenException,
+  forwardRef,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { Order, OrderStatus } from '../orders/order.entity';
+import { UserRole } from '../users/enums/user-role.enum';
 import { Payment, PaymentMethod, PaymentStatus } from './payment.entity';
 import { Invoice } from './invoice.entity';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { KitchenGateway } from '../orders/kitchen/kitchen.gateway';
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import { InvoicePdfService } from './invoice-pdf.service';
 
 @Injectable()
 export class PaymentsService {
@@ -22,6 +30,13 @@ export class PaymentsService {
     @InjectRepository(Order)
     private readonly orderRepo: Repository<Order>,
     private readonly loyaltyService: LoyaltyService,
+    @Optional()
+    @Inject(forwardRef(() => KitchenGateway))
+    private readonly kitchenGateway?: KitchenGateway,
+    @Optional()
+    private readonly notificationsService?: NotificationsService,
+    @Optional()
+    private readonly invoicePdfService?: InvoicePdfService,
   ) {}
 
   /**
@@ -120,6 +135,19 @@ export class PaymentsService {
       } catch (err) {
         console.error('Lỗi tích điểm khi xác nhận thanh toán:', err);
       }
+
+      this.kitchenGateway?.emitOrderStatusUpdated(result.order);
+      try {
+        if (result.order.customerId) {
+          await this.notificationsService?.createNotification(
+            result.order.customerId,
+            `Thanh toán thành công đơn #${result.order.orderCode}`,
+            `Đơn hàng trị giá ${Number(result.amount).toLocaleString('vi-VN')}đ đã được xác nhận thanh toán và hoàn tất.`,
+          );
+        }
+      } catch (err) {
+        console.error('Lỗi gửi thông báo thanh toán:', err);
+      }
     }
 
     return result;
@@ -136,16 +164,91 @@ export class PaymentsService {
   }
 
   /**
-   * Lấy hóa đơn của đơn (text JSON thay thế PDF)
-   * PDF generation cần thêm thư viện (pdfkit / puppeteer), đây là fallback
+   * Lấy hóa đơn của đơn hàng (JSON) kèm kiểm tra quyền truy cập.
+   * Tự động tạo bản ghi Invoice nếu đơn đã COMPLETED nhưng chưa sinh hóa đơn.
    */
-  async getInvoice(orderId: string) {
-    const invoice = await this.invoiceRepo.findOne({
+  async getInvoice(orderId: string, actorId?: string, actorRole?: UserRole) {
+    let invoice = await this.invoiceRepo.findOne({
       where: { orderId },
-      relations: ['order', 'order.items', 'order.customer'],
+      relations: [
+        'order',
+        'order.items',
+        'order.customer',
+        'order.payments',
+        'order.table',
+      ],
     });
-    if (!invoice) throw new NotFoundException('Chưa có hóa đơn cho đơn này');
+
+    if (!invoice) {
+      const order = await this.orderRepo.findOne({
+        where: { id: orderId },
+        relations: ['items', 'customer', 'payments', 'table'],
+      });
+      if (!order) {
+        throw new NotFoundException('Không tìm thấy đơn hàng');
+      }
+      if (
+        actorRole === UserRole.CUSTOMER &&
+        actorId &&
+        order.customerId !== actorId
+      ) {
+        throw new ForbiddenException('Bạn không có quyền xem hóa đơn này');
+      }
+      if (order.status === OrderStatus.CANCELLED) {
+        throw new BadRequestException('Đơn hàng đã hủy không có hóa đơn');
+      }
+
+      const saved = await this.invoiceRepo.save(
+        this.invoiceRepo.create({
+          orderId: order.id,
+          invoiceNo: `INV-${order.orderCode}`,
+        }),
+      );
+      invoice = await this.invoiceRepo.findOne({
+        where: { id: saved.id },
+        relations: [
+          'order',
+          'order.items',
+          'order.customer',
+          'order.payments',
+          'order.table',
+        ],
+      });
+    }
+
+    if (!invoice) {
+      throw new NotFoundException('Chưa có hóa đơn cho đơn này');
+    }
+
+    if (
+      actorRole === UserRole.CUSTOMER &&
+      actorId &&
+      invoice.order?.customerId !== actorId
+    ) {
+      throw new ForbiddenException('Bạn không có quyền xem hóa đơn này');
+    }
+
     return invoice;
+  }
+
+  /**
+   * Sinh hóa đơn dạng PDF tiếng Việt bằng PDFKit
+   */
+  async getInvoicePdf(orderId: string, actorId?: string, actorRole?: UserRole) {
+    const invoice = await this.getInvoice(orderId, actorId, actorRole);
+    if (!this.invoicePdfService) {
+      throw new BadRequestException('Dịch vụ xuất PDF chưa sẵn sàng');
+    }
+    const buffer = await this.invoicePdfService.generateInvoicePdf(invoice);
+    const safeCode = (invoice.order?.orderCode || invoice.invoiceNo).replace(
+      /[^A-Za-z0-9_-]/g,
+      '',
+    );
+    return {
+      buffer,
+      filename: `hoa-don-${safeCode}.pdf`,
+      invoice,
+    };
   }
 
   /**

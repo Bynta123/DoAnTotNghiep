@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Download,
+  Loader2,
   MapPin,
   Printer,
   QrCode,
@@ -16,6 +18,7 @@ import { formatVnd } from '../../../../lib/format';
 import { submitReview } from '../../../../lib/reviews-api';
 import {
   cancelOrder,
+  downloadInvoicePdf,
   fetchOrder,
   fetchVietQrUrl,
   fetchInvoice,
@@ -24,6 +27,7 @@ import {
 } from '../../../../lib/orders-api';
 import { FULFILLMENT_LABEL } from '../../../../lib/status';
 import { SITE_CONFIG } from '../../../../lib/site-config';
+import { useSocket } from '../../../../lib/use-socket';
 
 export default function OrderDetailPage() {
   const params = useParams();
@@ -39,9 +43,11 @@ export default function OrderDetailPage() {
   const [showInvoice, setShowInvoice] = useState(false);
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [loadingInvoice, setLoadingInvoice] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
-  // Review state (Phase 10)
+  // Review state (Phase 10 + Đánh giá cửa hàng)
   const [showReviewModal, setShowReviewModal] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState<'STORE' | 'DISH'>('STORE');
   const [reviewDishId, setReviewDishId] = useState<string>('');
   const [reviewRating, setReviewRating] = useState<number>(5);
   const [reviewComment, setReviewComment] = useState<string>('');
@@ -52,7 +58,7 @@ export default function OrderDetailPage() {
     if (!isLoading && !user) router.push('/login');
   }, [user, isLoading, router]);
 
-  useEffect(() => {
+  const loadOrder = useCallback(() => {
     if (!id || !user) return;
     fetchOrder(id)
       .then(setOrder)
@@ -60,6 +66,49 @@ export default function OrderDetailPage() {
         setError(err instanceof Error ? err.message : 'Lỗi tải đơn'),
       );
   }, [id, user]);
+
+  useEffect(() => {
+    loadOrder();
+  }, [loadOrder]);
+
+  const customerRooms = useMemo(
+    () => (user ? [`user:${user.id}`] : []),
+    [user],
+  );
+
+  const customerSocketEvents = useMemo(
+    () => ({
+      'order.status.updated': (raw: unknown) => {
+        const payload = raw as { id?: string } | null;
+        if (!payload?.id || payload.id === id) {
+          loadOrder();
+        }
+      },
+      'order.item.status': (raw: unknown) => {
+        const payload = raw as { orderId?: string } | null;
+        if (!payload?.orderId || payload.orderId === id) {
+          loadOrder();
+        }
+      },
+    }),
+    [id, loadOrder],
+  );
+
+  const { connected: wsConnected } = useSocket({
+    enabled: Boolean(user && id),
+    rooms: customerRooms,
+    events: customerSocketEvents,
+  });
+
+  // Dự phòng polling 8 giây khi đơn đang hoạt động
+  useEffect(() => {
+    if (!user || !id) return;
+    if (order && (order.status === 'COMPLETED' || order.status === 'CANCELLED')) {
+      return;
+    }
+    const timer = setInterval(loadOrder, wsConnected ? 10000 : 7000);
+    return () => clearInterval(timer);
+  }, [user, id, order, loadOrder, wsConnected]);
 
   const handleCancel = async () => {
     if (!order) return;
@@ -108,6 +157,19 @@ export default function OrderDetailPage() {
       });
     } finally {
       setLoadingInvoice(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!order) return;
+    setDownloadingPdf(true);
+    setError(null);
+    try {
+      await downloadInvoicePdf(order.id, order.orderCode);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không tải được hóa đơn PDF');
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -190,13 +252,25 @@ export default function OrderDetailPage() {
               </p>
               {order.discountAmount > 0 && (
                 <p className="flex justify-between text-emerald-400 font-medium">
-                  <span>Giảm giá</span>
+                  <span>Giảm giá khuyến mãi</span>
                   <span>-{formatVnd(order.discountAmount)}</span>
+                </p>
+              )}
+              {Number(order.pointsDiscount || 0) > 0 && (
+                <p className="flex justify-between text-emerald-400 font-medium">
+                  <span>
+                    Giảm từ điểm thưởng
+                    {order.pointsUsed ? ` (${order.pointsUsed} điểm)` : ''}
+                  </span>
+                  <span>-{formatVnd(order.pointsDiscount || 0)}</span>
                 </p>
               )}
               {order.shippingFee > 0 && (
                 <p className="flex justify-between text-white/60">
-                  <span>Phí giao hàng</span>
+                  <span>
+                    Phí giao hàng
+                    {order.distanceKm != null ? ` (${order.distanceKm} km)` : ''}
+                  </span>
                   <span className="font-medium text-white">{formatVnd(order.shippingFee)}</span>
                 </p>
               )}
@@ -232,26 +306,64 @@ export default function OrderDetailPage() {
 
               {order.status === 'COMPLETED' && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowReviewModal(true);
-                      setReviewSuccess(null);
-                    }}
-                    className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold flex items-center justify-center gap-2 shadow-lg transition tracking-wider uppercase text-xs"
-                  >
-                    <Star className="w-4 h-4 fill-current" />
-                    <span>Đánh giá món ăn & trải nghiệm</span>
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReviewTarget('STORE');
+                        setReviewDishId('');
+                        setReviewRating(5);
+                        setReviewComment('');
+                        setShowReviewModal(true);
+                        setReviewSuccess(null);
+                      }}
+                      className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold flex items-center justify-center gap-2 shadow-lg transition tracking-wider uppercase text-xs"
+                    >
+                      <Star className="w-4 h-4 fill-current" />
+                      <span>Đánh giá cửa hàng</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={handleOpenInvoice}
-                    className="w-full py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold flex items-center justify-center gap-2 border border-white/15 transition tracking-wider uppercase text-xs"
-                  >
-                    <Printer className="w-4 h-4" />
-                    <span>Xem & In Hóa Đơn</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const firstDish = order.items.find((i) => i.dishId)?.dishId || '';
+                        setReviewTarget('DISH');
+                        setReviewDishId(firstDish);
+                        setReviewRating(5);
+                        setReviewComment('');
+                        setShowReviewModal(true);
+                        setReviewSuccess(null);
+                      }}
+                      className="w-full py-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/35 font-bold flex items-center justify-center gap-2 transition tracking-wider uppercase text-xs"
+                    >
+                      <Star className="w-4 h-4" />
+                      <span>Đánh giá món ăn</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      disabled={downloadingPdf}
+                      onClick={handleDownloadPdf}
+                      className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center justify-center gap-2 shadow-lg transition tracking-wider uppercase text-xs disabled:opacity-50"
+                    >
+                      {downloadingPdf ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Download className="w-4 h-4" />
+                      )}
+                      <span>Tải hóa đơn PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenInvoice}
+                      className="w-full py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold flex items-center justify-center gap-2 border border-white/15 transition tracking-wider uppercase text-xs"
+                    >
+                      <Printer className="w-4 h-4" />
+                      <span>Xem & In Hóa Đơn</span>
+                    </button>
+                  </div>
                 </>
               )}
 
@@ -365,7 +477,7 @@ export default function OrderDetailPage() {
                   </p>
                 </div>
                   <p className="text-slate-600">Hương vị sông nước Cửu Long</p>
-                  <p className="text-slate-500">Hotline: 0901.111.111 · Đ/c: Cần Thơ, Việt Nam</p>
+                  <p className="text-slate-500">Hotline: {SITE_CONFIG.phone} · Đ/c: {SITE_CONFIG.address}</p>
                 <div className="border-t border-b border-dashed border-slate-300 py-2 space-y-1 text-slate-700">
                   <div className="flex justify-between">
                     <span>Số HĐ:</span>
@@ -439,17 +551,32 @@ export default function OrderDetailPage() {
               </div>
             )}
 
-            <div className="flex items-center gap-3 pt-3 border-t">
+            <div className="flex items-center gap-2 pt-3 border-t">
               <button
-                onClick={() => window.print()}
-                className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-sm transition flex items-center justify-center gap-1.5 shadow"
+                type="button"
+                disabled={downloadingPdf}
+                onClick={handleDownloadPdf}
+                className="flex-1 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-1.5 shadow disabled:opacity-50"
               >
-                <Printer className="w-4 h-4" />
-                <span>In Hóa Đơn (Print)</span>
+                {downloadingPdf ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span>Tải hóa đơn PDF</span>
               </button>
               <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-1.5 shadow"
+              >
+                <Printer className="w-4 h-4" />
+                <span>In</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowInvoice(false)}
-                className="px-4 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-xl text-sm transition"
+                className="px-3.5 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-xl text-xs sm:text-sm transition"
               >
                 Đóng
               </button>
@@ -489,16 +616,25 @@ export default function OrderDetailPage() {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if (reviewTarget === 'DISH' && !reviewDishId) {
+                    setError('Vui lòng chọn món ăn cần đánh giá');
+                    return;
+                  }
                   setSubmittingReview(true);
                   setError(null);
                   try {
                     await submitReview({
                       orderId: order.id,
-                      dishId: reviewDishId || undefined,
+                      target: reviewTarget,
+                      dishId: reviewTarget === 'DISH' ? reviewDishId : undefined,
                       rating: reviewRating,
                       comment: reviewComment.trim() || undefined,
                     });
-                    setReviewSuccess('Cảm ơn bạn! Đánh giá đã được gửi và sẽ hiển thị sau khi duyệt.');
+                    setReviewSuccess(
+                      reviewTarget === 'STORE'
+                        ? 'Cảm ơn bạn đã đánh giá cửa hàng Hương Quê! Nhận xét sẽ hiển thị trên trang chủ sau khi duyệt.'
+                        : 'Cảm ơn bạn đã đánh giá món ăn! Nhận xét sẽ hiển thị sau khi duyệt.',
+                    );
                   } catch (err) {
                     setError(err instanceof Error ? err.message : 'Không gửi được đánh giá');
                   } finally {
@@ -507,26 +643,64 @@ export default function OrderDetailPage() {
                 }}
                 className="space-y-4 text-sm"
               >
-                {/* Chọn món cần đánh giá */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Đánh giá cho món (hoặc toàn đơn):
-                  </label>
-                  <select
-                    value={reviewDishId}
-                    onChange={(e) => setReviewDishId(e.target.value)}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white"
+                {/* Chọn loại đánh giá: Cửa hàng hoặc Món ăn */}
+                <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReviewTarget('STORE');
+                      setReviewDishId('');
+                    }}
+                    className={`py-2 rounded-lg text-xs font-bold transition ${
+                      reviewTarget === 'STORE'
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
                   >
-                    <option value="">Toàn bộ đơn hàng & phục vụ</option>
-                    {order.items
-                      .filter((i) => i.dishId)
-                      .map((item) => (
-                        <option key={item.id} value={item.dishId!}>
-                          {item.nameSnapshot}
-                        </option>
-                      ))}
-                  </select>
+                    Đánh giá cửa hàng
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReviewTarget('DISH');
+                      if (!reviewDishId) {
+                        const firstDish = order.items.find((i) => i.dishId)?.dishId || '';
+                        setReviewDishId(firstDish);
+                      }
+                    }}
+                    className={`py-2 rounded-lg text-xs font-bold transition ${
+                      reviewTarget === 'DISH'
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Đánh giá món ăn
+                  </button>
                 </div>
+
+                {/* Chọn món nếu đánh giá theo món */}
+                {reviewTarget === 'DISH' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Chọn món ăn trong đơn:
+                    </label>
+                    <select
+                      value={reviewDishId}
+                      required
+                      onChange={(e) => setReviewDishId(e.target.value)}
+                      className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="">-- Chọn món ăn --</option>
+                      {order.items
+                        .filter((i) => i.dishId)
+                        .map((item) => (
+                          <option key={item.id} value={item.dishId!}>
+                            {item.nameSnapshot}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
 
                 {/* Chọn số sao */}
                 <div>

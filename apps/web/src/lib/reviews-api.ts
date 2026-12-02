@@ -1,14 +1,17 @@
 import { fetchApi } from './api-client';
 
+export type ReviewTarget = 'DISH' | 'STORE';
+
 export interface ReviewItem {
   id: string;
   userId: string;
   orderId: string;
-  dishId?: string;
+  target?: ReviewTarget;
+  dishId?: string | null;
   rating: number;
-  comment?: string;
+  comment?: string | null;
   status: 'PENDING' | 'VISIBLE' | 'HIDDEN';
-  adminReply?: string;
+  adminReply?: string | null;
   createdAt: string;
   user?: {
     fullName: string;
@@ -16,8 +19,15 @@ export interface ReviewItem {
   };
 }
 
+export interface StoreReviewsSummary {
+  averageRating: number;
+  totalReviews: number;
+  items: ReviewItem[];
+}
+
 export interface CreateReviewInput {
   orderId: string;
+  target?: ReviewTarget;
   dishId?: string;
   rating: number;
   comment?: string;
@@ -25,6 +35,10 @@ export interface CreateReviewInput {
 
 export async function fetchDishReviews(dishId: string): Promise<ReviewItem[]> {
   return fetchApi<ReviewItem[]>(`/reviews/dish/${dishId}`);
+}
+
+export async function fetchStoreReviews(limit = 6): Promise<StoreReviewsSummary> {
+  return fetchApi<StoreReviewsSummary>(`/reviews/store?limit=${limit}`);
 }
 
 export async function submitReview(input: CreateReviewInput): Promise<ReviewItem> {

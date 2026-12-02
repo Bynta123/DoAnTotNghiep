@@ -1,17 +1,22 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   Award,
   BarChart2,
   BarChart3,
+  Calendar,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  FileSpreadsheet,
   Loader2,
   Medal,
   Package,
   PieChart as PieChartIcon,
+  Printer,
   Receipt,
   RefreshCw,
   ShoppingBag,
@@ -36,8 +41,10 @@ import {
   YAxis,
 } from 'recharts';
 import { useAuth } from '../../../context/auth-context';
-import { fetchApi } from '../../../lib/api-client';
+import { useToast } from '../../../components/ui/toast';
+import { downloadFile, fetchApi } from '../../../lib/api-client';
 import { formatVnd } from '../../../lib/format';
+import { SITE_CONFIG } from '../../../lib/site-config';
 
 interface SummaryData {
   todayRevenue: number;
@@ -58,8 +65,12 @@ interface RevenueItem {
 interface RevenueData {
   totalRevenue: number;
   totalOrders: number;
+  cancelledOrders?: number;
   averageOrderValue: number;
   group: string;
+  from?: string;
+  to?: string;
+  periodLabel?: string;
   timeline: RevenueItem[];
 }
 
@@ -88,6 +99,8 @@ interface LoyaltyReport {
   }[];
 }
 
+type PeriodMode = 'day' | 'week' | 'month';
+
 const FULFILLMENT_LABELS: Record<string, string> = {
   DINE_IN: 'Ăn tại bàn',
   PICKUP: 'Tự đến lấy',
@@ -96,6 +109,43 @@ const FULFILLMENT_LABELS: Record<string, string> = {
 };
 
 const DONUT_COLORS = ['#047857', '#d97706', '#0284c7', '#7c3aed', '#e11d48'];
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function getTodayYmd(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+}
+
+function getCurrentMonthYm(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+}
+
+function shiftDateYmd(ymd: string, deltaDays: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+
+function shiftMonthYm(ym: string, deltaMonths: number): string {
+  const [y, m] = ym.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + deltaMonths, 1));
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}`;
+}
+
+function getWeekBoundsLabel(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const ref = new Date(Date.UTC(y, m - 1, d));
+  const dow = ref.getUTCDay() || 7;
+  const mon = new Date(ref.getTime() - (dow - 1) * 86400000);
+  const sun = new Date(mon.getTime() + 6 * 86400000);
+  const fmt = (dt: Date) =>
+    `${pad2(dt.getUTCDate())}/${pad2(dt.getUTCMonth() + 1)}/${dt.getUTCFullYear()}`;
+  return `${fmt(mon)} – ${fmt(sun)}`;
+}
 
 function formatCompactVnd(value: number): string {
   if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}tỷ`;
@@ -116,7 +166,7 @@ function RevenueTooltip({ active, payload, label }: RevenueTooltipProps) {
   return (
     <div className="bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xl rounded-xl px-4 py-3 text-xs space-y-1.5 min-w-[175px]">
       <p className="font-semibold text-slate-500 border-b border-slate-100 pb-1">
-        Kỳ: <span className="text-slate-900 font-mono">{label}</span>
+        Ngày: <span className="text-slate-900 font-mono">{label}</span>
       </p>
       <div className="flex items-center justify-between gap-4">
         <span className="text-slate-500">Doanh thu</span>
@@ -157,6 +207,7 @@ function DonutTooltip({ active, payload }: DonutTooltipProps) {
 
 export default function AdminReportsPage() {
   const { user, isLoading } = useAuth();
+  const toast = useToast();
 
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [revenue, setRevenue] = useState<RevenueData | null>(null);
@@ -164,21 +215,38 @@ export default function AdminReportsPage() {
   const [fulfillment, setFulfillment] = useState<FulfillmentItem[]>([]);
   const [loyalty, setLoyalty] = useState<LoyaltyReport | null>(null);
 
-  const [group, setGroup] = useState<'day' | 'month'>('day');
+  const [period, setPeriod] = useState<PeriodMode>('week');
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayYmd());
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => getCurrentMonthYm());
   const [chartType, setChartType] = useState<'area' | 'bar'>('area');
   const [loading, setLoading] = useState(true);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [syncingLoyalty, setSyncingLoyalty] = useState(false);
   const [syncLoyaltyMsg, setSyncLoyaltyMsg] = useState<string | null>(null);
 
-  const loadAllData = async () => {
+  const buildPeriodQuery = useCallback(() => {
+    const params = new URLSearchParams();
+    params.set('period', period);
+    params.set('group', period);
+    if (period === 'month') {
+      params.set('month', selectedMonth);
+      params.set('date', `${selectedMonth}-01`);
+    } else {
+      params.set('date', selectedDate);
+    }
+    return params.toString();
+  }, [period, selectedDate, selectedMonth]);
+
+  const loadAllData = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
+    const qs = buildPeriodQuery();
     const results = await Promise.allSettled([
       fetchApi<SummaryData>('/admin/reports/summary'),
-      fetchApi<RevenueData>(`/admin/reports/revenue?group=${group}`),
-      fetchApi<TopDishItem[]>('/admin/reports/top-dishes?limit=5'),
-      fetchApi<FulfillmentItem[]>('/admin/reports/orders-by-fulfillment'),
+      fetchApi<RevenueData>(`/admin/reports/revenue?${qs}`),
+      fetchApi<TopDishItem[]>(`/admin/reports/top-dishes?limit=5&${qs}`),
+      fetchApi<FulfillmentItem[]>(`/admin/reports/orders-by-fulfillment?${qs}`),
       fetchApi<LoyaltyReport>('/admin/reports/loyalty'),
     ]);
 
@@ -204,6 +272,31 @@ export default function AdminReportsPage() {
       );
     }
     setLoading(false);
+  }, [buildPeriodQuery]);
+
+  const handleExportExcel = async () => {
+    setExportingExcel(true);
+    try {
+      const qs = buildPeriodQuery();
+      const fallbackName =
+        period === 'month'
+          ? `Bao-cao-doanh-thu-thang-${selectedMonth}.xlsx`
+          : period === 'week'
+            ? `Bao-cao-doanh-thu-tuan-${selectedDate}.xlsx`
+            : `Bao-cao-doanh-thu-ngay-${selectedDate}.xlsx`;
+      const savedName = await downloadFile(`/reports/export?${qs}`, fallbackName);
+      toast.success(`Đã tải xuống báo cáo ${savedName}`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Xuất tệp Excel thất bại',
+      );
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
+  const handlePrintReport = () => {
+    window.print();
   };
 
   const handleSyncAllLoyalty = async () => {
@@ -232,7 +325,7 @@ export default function AdminReportsPage() {
     if (user?.role === 'ADMIN') {
       loadAllData();
     }
-  }, [user, group]);
+  }, [user, loadAllData]);
 
   if (isLoading || !user || user.role !== 'ADMIN') return null;
 
@@ -240,6 +333,10 @@ export default function AdminReportsPage() {
     ...item,
     revenue: Number(item.revenue || 0),
     orderCount: Number(item.orderCount || 0),
+    shortLabel:
+      item.period.length === 10
+        ? `${item.period.slice(8, 10)}/${item.period.slice(5, 7)}`
+        : item.period,
   }));
 
   const maxDishRevenue = Math.max(
@@ -258,10 +355,39 @@ export default function AdminReportsPage() {
 
   const totalFulfillmentOrders = donutData.reduce((sum, d) => sum + d.orderCount, 0);
 
+  const activeRangeDisplay =
+    revenue?.periodLabel ||
+    (period === 'week'
+      ? `Tuần ${getWeekBoundsLabel(selectedDate)}`
+      : period === 'month'
+        ? `Tháng ${selectedMonth.split('-').reverse().join('/')}`
+        : `14 ngày đến ${selectedDate}`);
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6 font-sans">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6 font-sans print:p-0 print:space-y-4">
+      {/* Ink-Friendly Official Print Header (Only visible when printing / saving PDF) */}
+      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
+        <div className="flex items-start justify-between">
+          <div>
+            <h1 className="text-xl font-bold uppercase tracking-wide text-slate-900">
+              {SITE_CONFIG.name} – {SITE_CONFIG.slogan}
+            </h1>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Địa chỉ: {SITE_CONFIG.address} · Hotline: {SITE_CONFIG.phone}
+            </p>
+          </div>
+          <div className="text-right text-xs text-slate-600">
+            <p className="font-bold text-slate-900 uppercase">Báo cáo doanh thu</p>
+            <p className="mt-0.5">{activeRangeDisplay}</p>
+            <p className="mt-0.5">
+              Ngày in: {new Date().toLocaleString('vi-VN')}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Screen Header + Export Buttons */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:hidden">
         <div className="flex items-start gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center shrink-0">
             <BarChart3 className="w-5 h-5" />
@@ -271,25 +397,56 @@ export default function AdminReportsPage() {
               Báo Cáo & Thống Kê Doanh Thu
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Phân tích hiệu quả kinh doanh, món ăn ưa chuộng và chương trình hội viên
+              Phân tích hiệu quả kinh doanh theo ngày, tuần, tháng · Xuất Excel & in báo cáo PDF
             </p>
           </div>
         </div>
 
-        {/* Period Switcher */}
-        <div className="inline-flex items-center gap-1 bg-white p-1 rounded-xl shadow-xs border border-slate-200/90 self-start sm:self-auto">
+        {/* Export & Print Action Buttons */}
+        <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exportingExcel || loading}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition disabled:opacity-60"
+          >
+            {exportingExcel ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="w-4 h-4" />
+            )}
+            <span>{exportingExcel ? 'Đang tạo Excel...' : 'Xuất Excel (.xlsx)'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrintReport}
+            disabled={loading}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 text-xs font-semibold shadow-2xs transition disabled:opacity-60"
+          >
+            <Printer className="w-4 h-4 text-amber-600" />
+            <span>In / Xuất PDF</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Period & Date/Week/Month Selector Toolbar */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 print:hidden">
+        {/* Period Mode Pills */}
+        <div className="inline-flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl self-start">
           {(
             [
               { key: 'day', label: 'Theo ngày' },
+              { key: 'week', label: 'Theo tuần' },
               { key: 'month', label: 'Theo tháng' },
             ] as const
           ).map((tab) => {
-            const active = group === tab.key;
+            const active = period === tab.key;
             return (
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setGroup(tab.key)}
+                onClick={() => setPeriod(tab.key)}
                 className={`relative px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   active ? 'text-white' : 'text-slate-600 hover:text-slate-900'
                 }`}
@@ -306,10 +463,78 @@ export default function AdminReportsPage() {
             );
           })}
         </div>
+
+        {/* Date / Week / Month Picker with Prev/Next navigation */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (period === 'month') {
+                setSelectedMonth((m) => shiftMonthYm(m, -1));
+              } else if (period === 'week') {
+                setSelectedDate((d) => shiftDateYmd(d, -7));
+              } else {
+                setSelectedDate((d) => shiftDateYmd(d, -1));
+              }
+            }}
+            className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition"
+            title="Kỳ trước"
+            aria-label="Kỳ trước"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div className="relative flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50">
+            <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
+            {period === 'month' ? (
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => {
+                  if (e.target.value) setSelectedMonth(e.target.value);
+                }}
+                className="bg-transparent text-xs font-semibold text-slate-800 outline-none tabular-nums"
+                aria-label="Chọn tháng báo cáo"
+              />
+            ) : (
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => {
+                  if (e.target.value) setSelectedDate(e.target.value);
+                }}
+                className="bg-transparent text-xs font-semibold text-slate-800 outline-none tabular-nums"
+                aria-label={period === 'week' ? 'Chọn ngày thuộc tuần cần xem' : 'Chọn ngày kết thúc'}
+              />
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (period === 'month') {
+                setSelectedMonth((m) => shiftMonthYm(m, 1));
+              } else if (period === 'week') {
+                setSelectedDate((d) => shiftDateYmd(d, 7));
+              } else {
+                setSelectedDate((d) => shiftDateYmd(d, 1));
+              }
+            }}
+            className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition"
+            title="Kỳ sau"
+            aria-label="Kỳ sau"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+
+          <span className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-3 py-1.5 rounded-xl tabular-nums">
+            {activeRangeDisplay}
+          </span>
+        </div>
       </div>
 
       {errorMsg && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-2xl text-sm flex items-center justify-between gap-3">
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-2xl text-sm flex items-center justify-between gap-3 print:hidden">
           <span className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
             <span>{errorMsg}</span>
@@ -326,17 +551,18 @@ export default function AdminReportsPage() {
 
       {/* 1. KPI Stat Cards (4-column grid) */}
       {summary ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-          {/* Doanh thu hôm nay */}
-          <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 print:grid-cols-4 print:gap-3 print-avoid-break">
+          <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80 print:p-3 print:shadow-none">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold text-slate-500">Doanh thu hôm nay</p>
-                <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums tracking-tight">
-                  {formatVnd(summary.todayRevenue)}
+                <p className="text-xs font-semibold text-slate-500">
+                  Doanh thu kỳ chọn
+                </p>
+                <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums tracking-tight print:text-lg">
+                  {formatVnd(revenue?.totalRevenue ?? summary.todayRevenue)}
                 </p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0 print:hidden">
                 <Wallet className="w-5 h-5" />
               </div>
             </div>
@@ -356,67 +582,69 @@ export default function AdminReportsPage() {
                 {summary.revenueGrowthPercent > 0 ? '+' : ''}
                 {summary.revenueGrowthPercent}%
               </span>
-              <span className="text-slate-400">so với hôm qua</span>
+              <span className="text-slate-400">hôm nay vs hôm qua</span>
             </div>
           </div>
 
-          {/* Đơn hàng hôm nay */}
-          <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80">
+          <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80 print:p-3 print:shadow-none">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold text-slate-500">Đơn hàng hôm nay</p>
-                <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums tracking-tight">
-                  {summary.todayOrdersCount}{' '}
+                <p className="text-xs font-semibold text-slate-500">Đơn hoàn tất kỳ chọn</p>
+                <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums tracking-tight print:text-lg">
+                  {revenue?.totalOrders ?? summary.todayOrdersCount}{' '}
                   <span className="text-sm font-medium text-slate-400">đơn</span>
                 </p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-200/70 text-sky-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-200/70 text-sky-600 flex items-center justify-center shrink-0 print:hidden">
                 <Receipt className="w-5 h-5" />
               </div>
             </div>
-            <div className="mt-3">
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200/70 tabular-nums">
-                {summary.activeOrdersCount} đơn đang xử lý
+            <div className="mt-3 flex items-center gap-2 text-xs">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full font-semibold bg-sky-50 text-sky-700 border border-sky-200/70 tabular-nums">
+                TB: {formatVnd(revenue?.averageOrderValue ?? 0)}
               </span>
+              {(revenue?.cancelledOrders ?? 0) > 0 && (
+                <span className="text-rose-600 font-medium tabular-nums">
+                  {revenue?.cancelledOrders} hủy
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Cảnh báo kho */}
-          <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80">
+          <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80 print:p-3 print:shadow-none">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold text-slate-500">Cảnh báo kho</p>
-                <p
-                  className={`text-2xl font-bold mt-2 tabular-nums tracking-tight ${
-                    summary.lowStockIngredientsCount > 0 ? 'text-amber-600' : 'text-slate-900'
-                  }`}
-                >
-                  {summary.lowStockIngredientsCount}{' '}
-                  <span className="text-sm font-medium text-slate-400">nguyên liệu</span>
+                <p className="text-xs font-semibold text-slate-500">Hôm nay · Kho</p>
+                <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums tracking-tight print:text-lg">
+                  {formatVnd(summary.todayRevenue)}
                 </p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/70 text-amber-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/70 text-amber-600 flex items-center justify-center shrink-0 print:hidden">
                 <Package className="w-5 h-5" />
               </div>
             </div>
-            <p className="text-xs text-slate-500 mt-3">
-              {summary.lowStockIngredientsCount > 0
-                ? 'Sắp hết hàng (dưới ngưỡng tối thiểu)'
-                : 'Tồn kho đang đầy đủ'}
+            <p className="text-xs text-slate-500 mt-3 tabular-nums">
+              {summary.activeOrdersCount} đơn đang xử lý ·{' '}
+              <strong
+                className={
+                  summary.lowStockIngredientsCount > 0 ? 'text-amber-600' : 'text-emerald-700'
+                }
+              >
+                {summary.lowStockIngredientsCount} nguyên liệu thấp
+              </strong>
             </p>
           </div>
 
-          {/* Khách hàng đăng ký */}
-          <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80">
+          <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80 print:p-3 print:shadow-none">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold text-slate-500">Khách hàng đăng ký</p>
-                <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums tracking-tight">
+                <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums tracking-tight print:text-lg">
                   {summary.totalCustomers}{' '}
                   <span className="text-sm font-medium text-slate-400">khách</span>
                 </p>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-violet-50 border border-violet-200/70 text-violet-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-violet-50 border border-violet-200/70 text-violet-600 flex items-center justify-center shrink-0 print:hidden">
                 <Users className="w-5 h-5" />
               </div>
             </div>
@@ -425,7 +653,7 @@ export default function AdminReportsPage() {
         </div>
       ) : (
         loading && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 print:hidden">
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
@@ -436,12 +664,12 @@ export default function AdminReportsPage() {
         )
       )}
 
-      {/* 2. Interactive Recharts Revenue Chart */}
-      <section className="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80">
+      {/* 2. Interactive Recharts Revenue Chart (Screen) */}
+      <section className="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80 print:hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-100 mb-6">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-slate-900">
-              Diễn biến doanh thu ({group === 'day' ? 'theo ngày' : 'theo tháng'})
+              Diễn biến doanh thu · {activeRangeDisplay}
             </h2>
             {revenue && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1.5">
@@ -453,9 +681,16 @@ export default function AdminReportsPage() {
                 </span>
                 <span className="text-slate-300">·</span>
                 <span>
-                  Số đơn:{' '}
+                  Hoàn tất:{' '}
                   <strong className="text-slate-800 tabular-nums">
                     {revenue.totalOrders} đơn
+                  </strong>
+                </span>
+                <span className="text-slate-300">·</span>
+                <span>
+                  Đã hủy:{' '}
+                  <strong className="text-rose-600 tabular-nums">
+                    {revenue.cancelledOrders ?? 0} đơn
                   </strong>
                 </span>
                 <span className="text-slate-300">·</span>
@@ -523,15 +758,15 @@ export default function AdminReportsPage() {
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                   <XAxis
-                    dataKey="period"
-                    tick={{ fill: '#64748b', fontSize: 12 }}
+                    dataKey="shortLabel"
+                    tick={{ fill: '#64748b', fontSize: 11 }}
                     axisLine={{ stroke: '#e2e8f0' }}
                     tickLine={false}
                     dy={8}
                   />
                   <YAxis
                     tickFormatter={formatCompactVnd}
-                    tick={{ fill: '#64748b', fontSize: 12 }}
+                    tick={{ fill: '#64748b', fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
                     width={58}
@@ -565,15 +800,15 @@ export default function AdminReportsPage() {
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                   <XAxis
-                    dataKey="period"
-                    tick={{ fill: '#64748b', fontSize: 12 }}
+                    dataKey="shortLabel"
+                    tick={{ fill: '#64748b', fontSize: 11 }}
                     axisLine={{ stroke: '#e2e8f0' }}
                     tickLine={false}
                     dy={8}
                   />
                   <YAxis
                     tickFormatter={formatCompactVnd}
-                    tick={{ fill: '#64748b', fontSize: 12 }}
+                    tick={{ fill: '#64748b', fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
                     width={58}
@@ -586,7 +821,7 @@ export default function AdminReportsPage() {
                     dataKey="revenue"
                     fill="url(#hqBarGradient)"
                     radius={[8, 8, 0, 0]}
-                    maxBarSize={48}
+                    maxBarSize={42}
                   />
                 </BarChart>
               )}
@@ -595,20 +830,60 @@ export default function AdminReportsPage() {
         )}
       </section>
 
+      {/* Print-Only Daily Revenue Summary Table */}
+      <section className="hidden print:block border border-slate-300 rounded-xl p-4 print-avoid-break">
+        <h2 className="text-sm font-bold text-slate-900 uppercase mb-3">
+          Chi tiết doanh thu theo ngày ({activeRangeDisplay})
+        </h2>
+        <table className="w-full text-xs border-collapse">
+          <thead>
+            <tr className="border-b border-slate-300 bg-slate-100">
+              <th className="text-left py-1.5 px-2">Ngày</th>
+              <th className="text-right py-1.5 px-2">Số đơn hoàn tất</th>
+              <th className="text-right py-1.5 px-2">Doanh thu (VND)</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200">
+            {chartData.map((row) => (
+              <tr key={row.period}>
+                <td className="py-1 px-2 font-mono">{row.period}</td>
+                <td className="py-1 px-2 text-right tabular-nums">{row.orderCount}</td>
+                <td className="py-1 px-2 text-right font-semibold tabular-nums">
+                  {formatVnd(row.revenue)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-slate-400 font-bold bg-slate-50">
+              <td className="py-1.5 px-2">TỔNG CỘNG</td>
+              <td className="py-1.5 px-2 text-right tabular-nums">
+                {revenue?.totalOrders ?? 0}
+              </td>
+              <td className="py-1.5 px-2 text-right tabular-nums">
+                {formatVnd(revenue?.totalRevenue ?? 0)}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </section>
+
       {/* 3. Bottom Analytics Row: Top 5 Dishes + Fulfillment Donut Chart */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 print:grid-cols-2 print:gap-4 print-avoid-break">
         {/* Top 5 Món Bán Chạy Nhất */}
-        <section className="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80 flex flex-col">
-          <div className="flex items-center justify-between mb-5">
+        <section className="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80 flex flex-col print:p-4 print:shadow-none print:border-slate-300">
+          <div className="flex items-center justify-between mb-5 print:mb-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-600 flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-600 flex items-center justify-center print:hidden">
                 <Trophy className="w-4 h-4" />
               </div>
               <div>
                 <h2 className="text-base font-bold text-slate-900">
                   Top 5 Món Bán Chạy Nhất
                 </h2>
-                <p className="text-xs text-slate-500">Xếp hạng theo doanh thu và số phần bán ra</p>
+                <p className="text-xs text-slate-500">
+                  Xếp hạng trong kỳ: {activeRangeDisplay}
+                </p>
               </div>
             </div>
           </div>
@@ -616,7 +891,7 @@ export default function AdminReportsPage() {
           {topDishes.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center py-12 text-slate-400 space-y-2">
               <ShoppingBag className="w-9 h-9 text-slate-300" />
-              <p className="text-sm">Chưa có dữ liệu món bán chạy</p>
+              <p className="text-sm">Chưa có dữ liệu món bán chạy trong kỳ này</p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -656,7 +931,7 @@ export default function AdminReportsPage() {
                         {formatVnd(dish.totalRevenue)}
                       </span>
                     </div>
-                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden print:hidden">
                       <div
                         style={{ width: `${sharePercent}%` }}
                         className={`h-full rounded-full transition-all duration-500 ${
@@ -674,9 +949,9 @@ export default function AdminReportsPage() {
         </section>
 
         {/* Cơ Cấu Theo Hình Thức Nhận Món (Donut PieChart) */}
-        <section className="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80 flex flex-col">
-          <div className="flex items-center gap-2.5 mb-5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center">
+        <section className="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80 flex flex-col print:p-4 print:shadow-none print:border-slate-300">
+          <div className="flex items-center gap-2.5 mb-5 print:mb-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center print:hidden">
               <PieChartIcon className="w-4 h-4" />
             </div>
             <div>
@@ -692,12 +967,12 @@ export default function AdminReportsPage() {
           {donutData.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center py-12 text-slate-400 space-y-2">
               <PieChartIcon className="w-9 h-9 text-slate-300" />
-              <p className="text-sm">Chưa có dữ liệu hình thức nhận món</p>
+              <p className="text-sm">Chưa có dữ liệu hình thức nhận món trong kỳ này</p>
             </div>
           ) : (
             <div className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-6 items-center">
               {/* Donut chart */}
-              <div className="sm:col-span-5 relative h-52">
+              <div className="sm:col-span-5 relative h-52 print:hidden">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
@@ -727,7 +1002,7 @@ export default function AdminReportsPage() {
               </div>
 
               {/* Crisp Legend */}
-              <div className="sm:col-span-7 space-y-3">
+              <div className="sm:col-span-7 print:col-span-12 space-y-3">
                 {donutData.map((item) => (
                   <div
                     key={item.fulfillment}
@@ -760,7 +1035,7 @@ export default function AdminReportsPage() {
 
       {/* 4. Hội viên & Tích điểm */}
       {loyalty && (
-        <section className="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80">
+        <section className="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80 print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 mb-5">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-600 flex items-center justify-center">

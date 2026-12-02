@@ -32,6 +32,7 @@ async function bootstrap() {
   app.enableCors({
     origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
     credentials: true,
+    exposedHeaders: ['Content-Disposition'],
   });
 
   // Prefix /api cho tất cả routes (trừ /health)

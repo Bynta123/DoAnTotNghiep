@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { Logo } from './logo';
+import { NotificationBell } from './notification-bell';
 import { useAuth } from '../context/auth-context';
 import { fetchCart } from '../lib/cart-api';
 import { LUXURY_EASE } from './motion/PageTransition';
@@ -595,8 +596,9 @@ export function SiteHeader({ variant = 'solid' }: SiteHeaderProps) {
             )}
           </nav>
 
-          {/* Right side: User menu / Auth buttons (Desktop) */}
+          {/* Right side: Notification Bell + User menu / Auth buttons (Desktop) */}
           <div className="hidden lg:flex items-center gap-2.5">
+            {user && <NotificationBell />}
             {user ? (
               <div className="relative" ref={dropdownRef}>
                 <button
@@ -728,6 +730,7 @@ export function SiteHeader({ variant = 'solid' }: SiteHeaderProps) {
 
           {/* Mobile Actions */}
           <div className="flex lg:hidden items-center gap-2">
+            {user && <NotificationBell />}
             {user && (user.role === 'CUSTOMER' || user.role === 'ADMIN') && (
               <Link
                 href="/cart"

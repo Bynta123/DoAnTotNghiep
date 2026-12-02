@@ -8,7 +8,7 @@ import {
   JoinColumn,
 } from 'typeorm';
 import { BaseEntity } from '../../database/base.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { DiningTable } from '../tables/dining-table.entity';
 import { Promotion } from '../promotions/promotion.entity';
 import { OrderItem } from './order-item.entity';
@@ -21,6 +21,21 @@ import { Review } from '../reviews/review.entity';
 import { OrderFulfillment, OrderStatus } from './order.enums';
 
 export { OrderFulfillment, OrderStatus } from './order.enums';
+
+export type KitchenRequestDirection = 'CASHIER_TO_KITCHEN' | 'KITCHEN_TO_CASHIER';
+export type KitchenRequestType = 'MODIFICATION' | 'RUSH' | 'ISSUE';
+
+export interface KitchenRequestItem {
+  id: string;
+  direction: KitchenRequestDirection;
+  type: KitchenRequestType;
+  message: string;
+  createdBy: string;
+  createdAt: string; // ISO string
+  acknowledged: boolean;
+  acknowledgedBy?: string | null;
+  acknowledgedAt?: string | null;
+}
 
 @Entity('orders')
 @Index(['customerId', 'createdAt']) // Truy xuất đơn của 1 khách theo thời gian
@@ -96,6 +111,16 @@ export class Order extends BaseEntity {
 
   @Column({ type: 'text', nullable: true })
   note: string;
+
+  @Column({ name: 'is_priority', type: 'boolean', default: false })
+  isPriority: boolean;
+
+  @Column({
+    name: 'kitchen_requests',
+    type: 'jsonb',
+    default: () => "'[]'",
+  })
+  kitchenRequests: KitchenRequestItem[];
 
   // Relations
   @OneToMany(() => OrderItem, (item) => item.order, { cascade: true })

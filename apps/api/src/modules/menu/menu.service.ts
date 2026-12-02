@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { slugify } from '../../common/utils/slugify.util';
+import { DishIngredient } from '../inventory/dish-ingredient.entity';
 import { CreateDishDto } from './dto/create-dish.dto';
 import { CreateRegionDto } from './dto/create-region.dto';
 import { DishSortBy, QueryDishesDto } from './dto/query-dishes.dto';
@@ -25,6 +26,8 @@ export class MenuService {
     private readonly dishImageRepository: Repository<DishImage>,
     @InjectRepository(Region)
     private readonly regionRepository: Repository<Region>,
+    @InjectRepository(DishIngredient)
+    private readonly dishIngredientRepository: Repository<DishIngredient>,
   ) {}
 
   // ==================== DISHES ====================
@@ -121,6 +124,7 @@ export class MenuService {
 
   /**
    * Xem chi tiết món ăn theo slug (URL thân thiện)
+   * Kèm danh sách nguyên liệu công khai (chỉ tên + định lượng + đơn vị, không lộ tồn kho/giá vốn)
    */
   async findDishBySlug(slug: string) {
     const dish = await this.dishRepository.findOne({
@@ -132,7 +136,24 @@ export class MenuService {
       throw new NotFoundException('Không tìm thấy món ăn');
     }
 
-    return dish;
+    const recipeItems = await this.dishIngredientRepository.find({
+      where: { dishId: dish.id },
+      relations: ['ingredient'],
+      order: { createdAt: 'ASC' },
+    });
+
+    const ingredients = recipeItems
+      .filter((item) => Boolean(item.ingredient))
+      .map((item) => ({
+        name: item.ingredient.name,
+        qtyPerDish: Number(item.qtyPerDish),
+        unit: item.ingredient.unit,
+      }));
+
+    return {
+      ...dish,
+      ingredients,
+    };
   }
 
   async findDishById(id: string) {

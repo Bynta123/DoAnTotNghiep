@@ -4,11 +4,11 @@ export const SITE_CONFIG = {
   slogan: 'Ẩm thực sông nước Cửu Long',
   description:
     'Trải nghiệm hương vị miền Tây chính gốc – nơi mỗi món ăn kể một câu chuyện về đất và người sông nước.',
-  phone: '0901.111.111',
-  phoneHref: 'tel:0901111111',
+  phone: '0399512979',
+  phoneHref: 'tel:0399512979',
   address: 'Ninh Kiều, Cần Thơ, Việt Nam',
   hours: 'Thứ 2 – Chủ nhật: 10:00 – 22:00',
-  email: 'huongque@example.com',
+  email: 'levietthanh13579@gmail.com',
   socials: {
     facebook: '#',
     instagram: '#',

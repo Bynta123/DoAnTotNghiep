@@ -152,6 +152,20 @@ export default function ForgotPasswordPage() {
           >
             {loading ? 'Đang kiểm tra...' : 'Nhận mã xác thực'}
           </Button>
+
+          <p className="text-center text-xs text-white/55 pt-1">
+            Đã có mã xác thực?{' '}
+            <Link
+              href={
+                identifier.trim()
+                  ? `/reset-password?email=${encodeURIComponent(identifier.trim())}`
+                  : '/reset-password'
+              }
+              className="text-amber-300 hover:text-amber-200 underline font-medium"
+            >
+              Chuyển đến trang đặt lại mật khẩu →
+            </Link>
+          </p>
         </form>
       ) : (
         <form onSubmit={handleResetPassword} className="space-y-4">
@@ -172,6 +186,14 @@ export default function ForgotPasswordPage() {
               <p className="font-mono text-2xl font-black tracking-[0.25em] text-amber-300 text-center py-1">
                 {demoCode}
               </p>
+              <div className="text-center pt-1">
+                <Link
+                  href={`/reset-password?email=${encodeURIComponent(identifier.trim())}&token=${encodeURIComponent(demoCode)}`}
+                  className="text-[11px] text-amber-200 hover:text-amber-100 underline"
+                >
+                  Mở trang đặt lại mật khẩu riêng →
+                </Link>
+              </div>
             </div>
           )}
 

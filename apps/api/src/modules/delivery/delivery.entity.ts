@@ -1,7 +1,7 @@
 import { Entity, Column, OneToOne, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../../database/base.entity';
 import { Order } from '../orders/order.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 
 export enum DeliveryStatus {
   ASSIGNED = 'ASSIGNED',       // Đã phân công shipper

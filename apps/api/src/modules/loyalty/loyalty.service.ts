@@ -10,10 +10,13 @@ import { MembershipTier } from './membership-tier.entity';
 import { PointTransaction, PointTransactionType } from './point-transaction.entity';
 import { Order, OrderStatus } from '../orders/order.entity';
 
-/** 1 điểm = 1,000 VND khi đổi (1,000 điểm = 1,000,000 VND giảm giá) */
-const POINT_VALUE_VND = 1_000;
-/** Tỷ lệ tích điểm mặc định: 1 điểm / 10,000 VND */
-const DEFAULT_EARN_RATE = 0.0001;
+/**
+ * Tỷ lệ quy đổi điểm thưởng chuẩn theo docs/ASSUMPTIONS.md:
+ * - Tích điểm cơ bản (hạng Đồng): 1 điểm / 1.000 VND (earnRate = 0.001)
+ * - Đổi điểm: 100 điểm = 1.000 VND giảm giá (tức 1 điểm = 10 VND, tương đương hoàn 1% cho hạng Đồng)
+ */
+export const POINT_VALUE_VND = 10;
+export const DEFAULT_EARN_RATE = 0.001;
 
 @Injectable()
 export class LoyaltyService {
@@ -77,7 +80,11 @@ export class LoyaltyService {
   }
 
   async getMyAccount(userId: string) {
-    await this.syncMissingPointsForUser(userId);
+    try {
+      await this.syncMissingPointsForUser(userId);
+    } catch (err) {
+      console.error(`Lỗi đồng bộ điểm tự động cho user ${userId}:`, err);
+    }
     return this.getOrCreateAccount(userId);
   }
 
@@ -87,6 +94,7 @@ export class LoyaltyService {
   async syncMissingPointsForUser(userId: string) {
     const completedOrders = await this.orderRepo
       .createQueryBuilder('o')
+      .select(['o.id'])
       .leftJoin(
         PointTransaction,
         'pt',
@@ -123,6 +131,7 @@ export class LoyaltyService {
   async syncAllMissingPoints() {
     const completedOrders = await this.orderRepo
       .createQueryBuilder('o')
+      .select(['o.id'])
       .leftJoin(
         PointTransaction,
         'pt',
@@ -193,13 +202,28 @@ export class LoyaltyService {
     });
   }
 
-  // ─── Đổi điểm lấy giảm giá ─────────────────────────────────────────────────
+  // ─── Đổi điểm lấy giảm giá (idempotent theo orderId) ────────────────────────
   async redeemPoints(userId: string, points: number, orderId?: string) {
     if (points <= 0) return { discountVnd: 0, pointsUsed: 0 };
 
     return this.dataSource.transaction(async (manager) => {
       const accountRepo = manager.getRepository(LoyaltyAccount);
       const txRepo = manager.getRepository(PointTransaction);
+
+      if (orderId) {
+        const existingRedeem = await txRepo.findOne({
+          where: { orderId, type: PointTransactionType.REDEEM },
+        });
+        if (existingRedeem) {
+          const alreadyUsed = Math.abs(Number(existingRedeem.points || 0));
+          const acc = await accountRepo.findOne({ where: { userId } });
+          return {
+            discountVnd: alreadyUsed * POINT_VALUE_VND,
+            pointsUsed: alreadyUsed,
+            newBalance: Number(acc?.pointsBalance || 0),
+          };
+        }
+      }
 
       const account = await accountRepo.findOne({ where: { userId } });
       if (!account || Number(account.pointsBalance) < points) {

@@ -70,3 +70,24 @@ body {
 .hover-line:hover::after {
   width: 100%;
 }
+
+/* Ink-friendly print stylesheet for Admin Reports & Invoices */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

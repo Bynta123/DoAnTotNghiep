@@ -8,7 +8,7 @@ import {
   Check,
 } from 'typeorm';
 import { BaseEntity } from '../../database/base.entity';
-import { User } from '../users/user.entity';
+import { User } from '../users/entities/user.entity';
 import { MembershipTier } from './membership-tier.entity';
 import { PointTransaction } from './point-transaction.entity';
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Logo } from '../../../components/logo';
 import { useAuth } from '../../../context/auth-context';
@@ -11,8 +11,12 @@ export default function AuthCallbackPage() {
   const { loginWithTokens } = useAuth();
   const toast = useToast();
   const [statusText, setStatusText] = useState('Đang hoàn tất đăng nhập Google...');
+  const handledRef = useRef(false);
 
   useEffect(() => {
+    if (handledRef.current) return;
+    handledRef.current = true;
+
     let active = true;
 
     async function completeOAuth() {
