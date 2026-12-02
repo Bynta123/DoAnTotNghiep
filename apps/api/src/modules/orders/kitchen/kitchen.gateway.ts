@@ -32,7 +32,24 @@ import { UpdateKitchenItemStatusDto } from './dto/update-kitchen-item-status.dto
  */
 @WebSocketGateway({
   cors: {
-    origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
+      const configured = [
+        ...(process.env.CORS_ORIGIN || '').split(','),
+        ...(process.env.FRONTEND_URL || '').split(','),
+        'http://localhost:3000',
+      ]
+        .map((s) => s.trim().replace(/\/$/, ''))
+        .filter(Boolean);
+
+      if (!origin || configured.includes(origin.replace(/\/$/, ''))) {
+        callback(null, true);
+      } else {
+        callback(new Error('CORS không được phép'), false);
+      }
+    },
     credentials: true,
   },
   namespace: '/ws',
