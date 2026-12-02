@@ -98,7 +98,7 @@ export class InvoicePdfService {
         .fontSize(10)
         .fillColor('#475569')
         .text('Tinh hoa ẩm thực sông nước Cửu Long', { align: 'center' })
-        .text('Địa chỉ: 123 Đường 30 Tháng 4, Q. Ninh Kiều, TP. Cần Thơ · Hotline: 0399512979', {
+        .text('Địa chỉ: 106 Hai Bà Trưng, P. Tân An, Q. Ninh Kiều, TP. Cần Thơ · Hotline: 0399512979', {
           align: 'center',
         });
 

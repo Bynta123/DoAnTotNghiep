@@ -123,7 +123,7 @@ const TRUST_BADGES = [
 
 const STORY_HIGHLIGHTS = [
   { value: '13+', label: 'Tỉnh thành miền Tây' },
-  { value: '100%', label: 'Nguyên liệu tươi sáng' },
+  { value: '100%', label: 'Nguyên liệu tươi sống' },
   { value: '10–22h', label: 'Phục vụ mỗi ngày' },
 ];
 

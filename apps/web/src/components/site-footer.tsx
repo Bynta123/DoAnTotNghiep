@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Clock, Mail, MapPin, Phone } from 'lucide-react';
+import { Clock, ExternalLink, Mail, MapPin, Phone } from 'lucide-react';
 import { Logo } from './logo';
 import { SITE_CONFIG } from '../lib/site-config';
 
@@ -117,12 +117,29 @@ export function SiteFooter({ variant = 'full' }: SiteFooterProps) {
           <h4 className="font-serif text-sm tracking-wider uppercase text-amber-200/90 font-semibold">
             Địa chỉ nhà hàng
           </h4>
-          <p className="text-xs sm:text-sm text-white/70 leading-relaxed flex items-start gap-2">
-            <MapPin className="w-4 h-4 text-amber-400/80 shrink-0 mt-0.5" />
-            <span>{SITE_CONFIG.address}</span>
-          </p>
+          <a
+            href={SITE_CONFIG.mapsDirectionsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Mở Google Maps để chỉ đường tới nhà hàng"
+            className="group text-xs sm:text-sm text-white/75 hover:text-amber-300 leading-relaxed flex items-start gap-2 transition"
+          >
+            <MapPin className="w-4 h-4 text-amber-400/80 group-hover:text-amber-300 shrink-0 mt-0.5 transition" />
+            <span className="underline-offset-4 group-hover:underline">
+              {SITE_CONFIG.address}
+            </span>
+          </a>
+          <a
+            href={SITE_CONFIG.mapsDirectionsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-300/90 hover:text-amber-200 transition"
+          >
+            <span>Chỉ đường trên Google Maps</span>
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+          </a>
           <p className="text-xs text-white/50 italic">
-            Gần bến Ninh Kiều, không gian sông nước thoáng mát, có bãi đậu xe ô tô thuận tiện.
+            Ngay khu vực bến Ninh Kiều, không gian sông nước thoáng mát, có bãi đậu xe ô tô thuận tiện.
           </p>
         </div>
       </div>
