@@ -28,7 +28,7 @@ Stack: Next.js + Tailwind | NestJS + Socket.IO | PostgreSQL + TypeORM | JWT + RB
 
 ### Phase 0 – Khởi tạo
 - Monorepo pnpm: `apps/web`, `apps/api`; ESLint/Prettier; docker-compose PostgreSQL; TypeORM DataSource + migrations (`synchronize: false`); `.env.example`; `/health`.
-- Các module rỗng theo danh sách chức năng; `AGENTS.md`.
+- Các module rỗng theo danh sách chức năng.
 
 ### Phase 1 – Auth + RBAC
 - Entity: `users`, `addresses`.
