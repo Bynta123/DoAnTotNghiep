@@ -26,6 +26,7 @@ import {
 import {
   geocodeAddress,
   quoteDelivery,
+  reverseGeocode,
   type DeliveryQuoteResponse,
 } from '../../../lib/delivery-api';
 import { formatVnd } from '../../../lib/format';
@@ -210,6 +211,35 @@ export default function CartPage() {
       }
     } catch {
       setGeoHint('Không kết nối được bản đồ. Bạn có thể nhập tay hoặc dùng tọa độ mẫu.');
+    } finally {
+      setGeoLoading(false);
+    }
+  };
+
+  const handleReverseNewAddressCoords = async (
+    lat: number,
+    lng: number,
+    sourceLabel: string,
+  ) => {
+    setGeoLoading(true);
+    setGeoHint(null);
+    try {
+      const rev = await reverseGeocode(lat, lng);
+      if (rev.address) {
+        setNewAddrFull(rev.address);
+      }
+      const quoteNote = rev.quote
+        ? rev.quote.available
+          ? ` · Cách quán ${rev.quote.distanceKm} km (phí ${formatVnd(rev.quote.shippingFee ?? 0)})`
+          : ` · Ngoài phạm vi 5 km (${rev.quote.distanceKm} km)`
+        : '';
+      setGeoHint(
+        rev.address
+          ? `${sourceLabel} & tự điền địa chỉ gần nhất${quoteNote}`
+          : `${rev.message || 'Đã lấy tọa độ, bạn có thể nhập tay tên đường'}${quoteNote}`,
+      );
+    } catch {
+      setGeoHint(`${sourceLabel} (${lat.toFixed(5)}, ${lng.toFixed(5)}). Hãy nhập tên địa chỉ.`);
     } finally {
       setGeoLoading(false);
     }
@@ -568,36 +598,68 @@ export default function CartPage() {
                         </button>
                         <button
                           type="button"
+                          disabled={geoLoading}
                           onClick={() => {
                             if (navigator?.geolocation) {
                               setGeoLoading(true);
+                              setGeoHint('Đang lấy tọa độ GPS & tìm địa chỉ gần nhất...');
                               navigator.geolocation.getCurrentPosition(
                                 (pos) => {
-                                  setNewAddrLat(String(Number(pos.coords.latitude.toFixed(6))));
-                                  setNewAddrLng(String(Number(pos.coords.longitude.toFixed(6))));
-                                  setGeoHint('Đã lấy GPS hiện tại.');
-                                  setGeoLoading(false);
+                                  const lat = Number(pos.coords.latitude.toFixed(6));
+                                  const lng = Number(pos.coords.longitude.toFixed(6));
+                                  setNewAddrLat(String(lat));
+                                  setNewAddrLng(String(lng));
+                                  void handleReverseNewAddressCoords(
+                                    lat,
+                                    lng,
+                                    'Đã lấy GPS hiện tại',
+                                  );
                                 },
                                 () => {
                                   setGeoHint('Không lấy được GPS, vui lòng nhập thủ công.');
                                   setGeoLoading(false);
                                 },
+                                { enableHighAccuracy: true, timeout: 10000 },
                               );
                             }
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/80 border border-white/15 text-xs transition"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-400/35 text-xs font-semibold transition disabled:opacity-50"
                         >
-                          <Navigation className="w-3.5 h-3.5 text-amber-300" />
-                          <span>Lấy GPS</span>
+                          <Navigation className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>Lấy GPS & địa chỉ gần đây</span>
                         </button>
                         <button
                           type="button"
+                          disabled={geoLoading || !newAddrLat.trim() || !newAddrLng.trim()}
+                          onClick={() => {
+                            const lat = Number(newAddrLat);
+                            const lng = Number(newAddrLng);
+                            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+                              void handleReverseNewAddressCoords(
+                                lat,
+                                lng,
+                                'Đã tra từ tọa độ',
+                              );
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/80 border border-white/15 text-xs transition disabled:opacity-40"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-amber-300" />
+                          <span>Tra địa chỉ từ tọa độ</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={geoLoading}
                           onClick={() => {
                             setNewAddrLat('10.0365');
                             setNewAddrLng('105.7582');
-                            setGeoHint('Đã chọn tọa độ mẫu Ninh Kiều (~1.5 km).');
+                            void handleReverseNewAddressCoords(
+                              10.0365,
+                              105.7582,
+                              'Đã chọn tọa độ mẫu Ninh Kiều',
+                            );
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 border border-white/10 text-xs transition"
+                          className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 border border-white/10 text-xs transition disabled:opacity-40"
                         >
                           Tọa độ mẫu (Ninh Kiều)
                         </button>

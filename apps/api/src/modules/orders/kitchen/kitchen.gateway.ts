@@ -69,8 +69,13 @@ export class KitchenGateway implements OnGatewayConnection, OnGatewayDisconnect 
   handleConnection(client: Socket) {
     const user = this.wsJwtGuard.verifyClient(client);
     if (!user) {
-      this.logger.warn(`[WS] Từ chối kết nối chưa xác thực: ${client.id}`);
-      client.emit('error', { message: 'Phiên đăng nhập không hợp lệ' });
+      const hasToken = Boolean(
+        client.handshake?.auth?.token || client.handshake?.headers?.authorization,
+      );
+      this.logger.warn(
+        `[WS] Từ chối kết nối chưa xác thực (${hasToken ? 'token hết hạn/không hợp lệ' : 'thiếu token'}): ${client.id}`,
+      );
+      client.emit('auth_error', { message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' });
       client.disconnect(true);
       return;
     }

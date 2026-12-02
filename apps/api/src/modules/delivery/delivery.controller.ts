@@ -19,6 +19,7 @@ import { DeliveryService } from './delivery.service';
 import {
   DeliveryQuoteDto,
   GeocodeAddressDto,
+  ReverseGeocodeDto,
 } from './dto/delivery-quote.dto';
 import {
   AssignDeliveryDto,
@@ -46,6 +47,20 @@ export class DeliveryController {
   @Post('geocode')
   geocodePost(@Body() dto: GeocodeAddressDto) {
     return this.deliveryService.geocodeAddress(dto.address);
+  }
+
+  /** Chuyển tọa độ (lat, lng) thành địa chỉ gần nhất + báo giá ship 5km */
+  @Get('reverse-geocode')
+  reverseGeocodeQuery(@Query('lat') lat: string, @Query('lng') lng: string) {
+    return this.deliveryService.reverseGeocodeCoordinates(
+      Number(lat),
+      Number(lng),
+    );
+  }
+
+  @Post('reverse-geocode')
+  reverseGeocodePost(@Body() dto: ReverseGeocodeDto) {
+    return this.deliveryService.reverseGeocodeCoordinates(dto.lat, dto.lng);
   }
 
   /** Báo giá ship – khách và staff đều dùng */

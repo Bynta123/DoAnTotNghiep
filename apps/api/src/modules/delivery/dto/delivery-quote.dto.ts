@@ -31,3 +31,13 @@ export class GeocodeAddressDto {
   @MaxLength(500)
   address: string;
 }
+
+export class ReverseGeocodeDto {
+  @Type(() => Number)
+  @IsLatitude({ message: 'Vĩ độ (lat) không hợp lệ' })
+  lat: number;
+
+  @Type(() => Number)
+  @IsLongitude({ message: 'Kinh độ (lng) không hợp lệ' })
+  lng: number;
+}

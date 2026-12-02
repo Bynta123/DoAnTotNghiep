@@ -71,9 +71,24 @@ function acquireSharedSocket(token: string): Socket {
   }
 
   sharedToken = token;
-  // Dùng polling -> websocket (mặc định của Socket.IO) để ổn định sau reverse proxy như Render
+  // Dùng polling -> websocket (mặc định của Socket.IO) để ổn định sau reverse proxy như Render.
+  // Dùng auth callback để MỖI lần reconnect (sau 15p hết hạn accessToken hoặc server restart)
+  // đều tự làm mới JWT token trước khi gửi handshake, tránh bị từ chối kết nối.
   const socket = io(getWsNamespaceUrl(), {
-    auth: { token },
+    auth: (cb) => {
+      ensureValidAccessToken()
+        .then((freshToken) => {
+          if (freshToken) {
+            sharedToken = freshToken;
+            cb({ token: freshToken });
+          } else {
+            cb({ token: '' });
+            // Không còn phiên đăng nhập hợp lệ → dừng reconnect để tránh spam server
+            socket.disconnect();
+          }
+        })
+        .catch(() => cb({ token: '' }));
+    },
     transports: ['polling', 'websocket'],
     reconnection: true,
     reconnectionDelay: 2000,
@@ -91,6 +106,19 @@ function acquireSharedSocket(token: string): Socket {
 
   socket.on('connect_error', () => {
     notifyConnectionState(false);
+  });
+
+  // Nếu server báo token không hợp lệ, tự lấy token mới và nối lại đúng 1 lần
+  socket.on('auth_error', async () => {
+    const freshToken = await ensureValidAccessToken();
+    if (!freshToken) {
+      socket.disconnect();
+      return;
+    }
+    sharedToken = freshToken;
+    if (!socket.connected) {
+      socket.connect();
+    }
   });
 
   for (const evt of KNOWN_EVENTS) {
@@ -121,6 +149,17 @@ function releaseSharedSocket() {
     }
     disconnectTimer = null;
   }, 800);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('auth:expired', () => {
+    if (sharedSocket) {
+      sharedSocket.disconnect();
+      sharedSocket = null;
+      sharedToken = null;
+      notifyConnectionState(false);
+    }
+  });
 }
 
 /**

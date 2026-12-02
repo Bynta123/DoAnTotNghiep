@@ -40,6 +40,7 @@ import { useAuth } from '../../../context/auth-context';
 import { fetchApi } from '../../../lib/api-client';
 import {
   geocodeAddress,
+  reverseGeocode,
   type GeocodeCandidate,
 } from '../../../lib/delivery-api';
 import { fetchMyOrders } from '../../../lib/orders-api';
@@ -274,32 +275,86 @@ export default function ProfilePage() {
     }
   };
 
+  const resolveAddressFromCoordinates = async (
+    lat: number,
+    lng: number,
+    sourceLabel: string,
+  ) => {
+    setGeoLoading(true);
+    setGeoHint(null);
+    try {
+      const rev = await reverseGeocode(lat, lng);
+      if (rev.address) {
+        setAddrFull(rev.address);
+      }
+      const quoteNote = rev.quote
+        ? rev.quote.available
+          ? ` · Cách quán ${rev.quote.distanceKm} km (phí giao ${(rev.quote.shippingFee ?? 0).toLocaleString('vi-VN')}đ)`
+          : ` · Ngoài phạm vi 5 km (${rev.quote.distanceKm} km)`
+        : '';
+      if (rev.address) {
+        setGeoHint(`${sourceLabel} & tự điền địa chỉ gần nhất${quoteNote}`);
+      } else {
+        setGeoHint(
+          `${rev.message || 'Đã lấy tọa độ nhưng chưa tra được tên đường'}${quoteNote}`,
+        );
+      }
+    } catch {
+      setGeoHint(
+        `${sourceLabel} (${lat.toFixed(5)}, ${lng.toFixed(5)}), nhưng chưa thể tra địa chỉ tự động. Bạn có thể tự nhập địa chỉ.`,
+      );
+    } finally {
+      setGeoLoading(false);
+    }
+  };
+
   const handleUseBrowserGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeoHint('Trình duyệt không hỗ trợ định vị GPS.');
       return;
     }
     setGeoLoading(true);
+    setGeoHint('Đang lấy tọa độ GPS từ thiết bị...');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setAddrLat(String(Number(pos.coords.latitude.toFixed(6))));
-        setAddrLng(String(Number(pos.coords.longitude.toFixed(6))));
-        setGeoHint('Đã lấy tọa độ từ vị trí hiện tại của thiết bị.');
-        setGeoLoading(false);
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setAddrLat(String(lat));
+        setAddrLng(String(lng));
+        void resolveAddressFromCoordinates(lat, lng, 'Đã lấy GPS hiện tại');
       },
       () => {
-        setGeoHint('Không thể lấy GPS. Bạn có thể tìm theo địa chỉ hoặc nhập tọa độ thủ công.');
+        setGeoHint(
+          'Không thể lấy GPS (vui lòng cấp quyền vị trí cho trình duyệt) hoặc nhập tọa độ thủ công.',
+        );
         setGeoLoading(false);
       },
-      { timeout: 8000 },
+      { enableHighAccuracy: true, timeout: 10000 },
     );
+  };
+
+  const handleReverseFromInputs = async () => {
+    const lat = Number(addrLat);
+    const lng = Number(addrLng);
+    if (
+      addrLat.trim() === '' ||
+      addrLng.trim() === '' ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng)
+    ) {
+      setGeoHint('Vui lòng nhập đầy đủ Vĩ độ (lat) và Kinh độ (lng) trước.');
+      return;
+    }
+    await resolveAddressFromCoordinates(lat, lng, 'Đã tra từ tọa độ');
   };
 
   const handleUseMockNearbyCoords = () => {
     // Tọa độ mẫu tại Ninh Kiều, Cần Thơ (cách quán ~1.5 km) dùng khi không có mạng Nominatim
-    setAddrLat('10.0365');
-    setAddrLng('105.7582');
-    setGeoHint('Đã điền tọa độ mẫu tại Quận Ninh Kiều, Cần Thơ (~1.5 km từ quán).');
+    const lat = 10.0365;
+    const lng = 105.7582;
+    setAddrLat(String(lat));
+    setAddrLng(String(lng));
+    void resolveAddressFromCoordinates(lat, lng, 'Đã chọn tọa độ mẫu Ninh Kiều');
   };
 
   const handleSaveAddress = async (e: React.FormEvent) => {
@@ -836,15 +891,25 @@ export default function ProfilePage() {
                           type="button"
                           disabled={geoLoading}
                           onClick={handleUseBrowserGps}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 border border-white/15 text-xs font-medium transition disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-400/35 text-xs font-semibold transition disabled:opacity-50"
                         >
-                          <Navigation className="w-3.5 h-3.5 text-amber-300" />
-                          <span>Lấy GPS hiện tại</span>
+                          <Navigation className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>Lấy GPS & địa chỉ gần đây</span>
                         </button>
                         <button
                           type="button"
+                          disabled={geoLoading || !addrLat.trim() || !addrLng.trim()}
+                          onClick={handleReverseFromInputs}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/80 border border-white/15 text-xs font-medium transition disabled:opacity-40"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-amber-300" />
+                          <span>Tra địa chỉ từ tọa độ</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={geoLoading}
                           onClick={handleUseMockNearbyCoords}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/70 border border-white/10 text-xs transition"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/70 border border-white/10 text-xs transition disabled:opacity-40"
                         >
                           <span>Tọa độ mẫu (Ninh Kiều)</span>
                         </button>

@@ -13,6 +13,17 @@ export interface GeocodeResponse {
   message?: string;
 }
 
+export interface ReverseGeocodeResponse {
+  address: string | null;
+  displayName: string | null;
+  lat: number;
+  lng: number;
+  cached: boolean;
+  fallbackUsed: boolean;
+  message?: string;
+  quote?: DeliveryQuoteResponse;
+}
+
 export interface DeliveryQuoteResponse {
   available: boolean;
   distanceKm: number;
@@ -36,6 +47,15 @@ export async function fetchDeliveryConfig(): Promise<DeliveryConfig> {
 export async function geocodeAddress(address: string): Promise<GeocodeResponse> {
   return fetchApi<GeocodeResponse>(
     `/delivery/geocode?q=${encodeURIComponent(address)}`,
+  );
+}
+
+export async function reverseGeocode(
+  lat: number,
+  lng: number,
+): Promise<ReverseGeocodeResponse> {
+  return fetchApi<ReverseGeocodeResponse>(
+    `/delivery/reverse-geocode?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`,
   );
 }
 

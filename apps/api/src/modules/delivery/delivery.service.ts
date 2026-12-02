@@ -98,6 +98,35 @@ export class DeliveryService {
   }
 
   /**
+   * Reverse Geocoding: tọa độ (lat, lng) -> địa chỉ gần nhất + báo giá giao hàng 5km
+   */
+  async reverseGeocodeCoordinates(lat: number, lng: number) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      throw new BadRequestException('Tọa độ lat/lng không hợp lệ');
+    }
+
+    const quote = this.quoteByCoordinates(lat, lng);
+    if (!this.geocodingService) {
+      return {
+        address: null,
+        displayName: null,
+        lat,
+        lng,
+        cached: false,
+        fallbackUsed: true,
+        message: 'Dịch vụ reverse geocoding chưa khả dụng',
+        quote,
+      };
+    }
+
+    const rev = await this.geocodingService.reverseGeocode(lat, lng);
+    return {
+      ...rev,
+      quote,
+    };
+  }
+
+  /**
    * Báo giá ship: hỗ trợ truyền trực tiếp lat/lng hoặc chỉ address (tự geocode)
    */
   async quote(dto: DeliveryQuoteDto): Promise<
