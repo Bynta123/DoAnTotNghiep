@@ -19,6 +19,9 @@ export class MailService {
   private readonly user: string;
   private readonly pass: string;
   private readonly from: string;
+  private readonly brevoApiKey: string;
+  private readonly gmailWebhookUrl: string;
+  private readonly gmailWebhookSecret: string;
   private transporter: Transporter | null = null;
 
   constructor(private readonly configService: ConfigService) {
@@ -41,10 +44,25 @@ export class MailService {
       this.configService.get<string>('SMTP_FROM') ||
       (this.user ? `"Ẩm Thực Miền Tây Hương Quê" <${this.user}>` : '')
     ).trim();
+
+    // HTTPS email transports (cổng 443 — không bị Render Free Tier chặn cổng SMTP 25/465/587)
+    this.brevoApiKey = (
+      this.configService.get<string>('BREVO_API_KEY') || ''
+    ).trim();
+    this.gmailWebhookUrl = (
+      this.configService.get<string>('GMAIL_WEBHOOK_URL') || ''
+    ).trim();
+    this.gmailWebhookSecret = (
+      this.configService.get<string>('GMAIL_WEBHOOK_SECRET') || ''
+    ).trim();
   }
 
   isConfigured(): boolean {
-    return Boolean(this.user && this.pass);
+    return Boolean(
+      this.gmailWebhookUrl ||
+        (this.brevoApiKey && this.user) ||
+        (this.user && this.pass),
+    );
   }
 
   private getTransporter(): Transporter {
@@ -63,6 +81,91 @@ export class MailService {
       });
     }
     return this.transporter;
+  }
+
+  private async sendViaGmailWebhook(
+    to: string,
+    subject: string,
+    text: string,
+    html: string,
+  ): Promise<void> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const res = await fetch(this.gmailWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        redirect: 'follow',
+        signal: controller.signal,
+        body: JSON.stringify({
+          secret: this.gmailWebhookSecret || undefined,
+          to,
+          subject,
+          text,
+          html,
+          fromName: 'Ẩm Thực Miền Tây Hương Quê',
+        }),
+      });
+
+      const bodyText = await res.text();
+      if (!res.ok) {
+        throw new Error(`Gmail Webhook HTTP ${res.status}: ${bodyText.slice(0, 200)}`);
+      }
+      try {
+        const parsed = JSON.parse(bodyText) as { ok?: boolean; error?: string };
+        if (parsed.ok === false) {
+          throw new Error(parsed.error || 'Gmail Webhook returned ok=false');
+        }
+      } catch (parseErr) {
+        // Nếu Apps Script trả về HTML lỗi đăng nhập/quyền truy cập thì báo lỗi rõ ràng
+        if (bodyText.includes('<!DOCTYPE html>') || bodyText.includes('<html')) {
+          throw new Error(
+            'Gmail Apps Script chưa cấp quyền truy cập "Anyone" (Bất kỳ ai)',
+          );
+        }
+        if (parseErr instanceof Error && parseErr.message.includes('ok=false')) {
+          throw parseErr;
+        }
+      }
+      this.logger.log(`Đã gửi OTP qua Gmail Webhook (HTTPS) tới ${to}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async sendViaBrevo(
+    to: string,
+    displayName: string,
+    subject: string,
+    text: string,
+    html: string,
+  ): Promise<void> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'api-key': this.brevoApiKey,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          sender: { name: 'Ẩm Thực Miền Tây Hương Quê', email: this.user },
+          to: [{ email: to, name: displayName }],
+          subject,
+          textContent: text,
+          htmlContent: html,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = await res.text();
+        throw new Error(`Brevo API HTTP ${res.status}: ${errBody.slice(0, 200)}`);
+      }
+      this.logger.log(`Đã gửi OTP qua Brevo HTTPS API tới ${to}`);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async sendPasswordResetOtp(params: SendPasswordResetOtpParams): Promise<void> {
@@ -110,6 +213,19 @@ export class MailService {
     `;
 
     try {
+      // Ưu tiên 1: Gmail Apps Script Webhook (HTTPS 443 — chạy mượt trên Render Free Tier)
+      if (this.gmailWebhookUrl) {
+        await this.sendViaGmailWebhook(params.to, subject, text, html);
+        return;
+      }
+
+      // Ưu tiên 2: Brevo HTTPS API (HTTPS 443 — 300 email/ngày miễn phí)
+      if (this.brevoApiKey && this.user) {
+        await this.sendViaBrevo(params.to, displayName, subject, text, html);
+        return;
+      }
+
+      // Ưu tiên 3: Nodemailer SMTP (chạy tốt ở localhost hoặc Render trả phí)
       await this.getTransporter().sendMail({
         from: this.from,
         to: params.to,
@@ -117,7 +233,7 @@ export class MailService {
         text,
         html,
       });
-      this.logger.log(`Đã gửi mã OTP đặt lại mật khẩu qua Gmail tới ${params.to}`);
+      this.logger.log(`Đã gửi mã OTP đặt lại mật khẩu qua Gmail SMTP tới ${params.to}`);
     } catch (err) {
       this.logger.error(
         `Gửi email OTP thất bại tới ${params.to}: ${err instanceof Error ? err.message : String(err)}`,
