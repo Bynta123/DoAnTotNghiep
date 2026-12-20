@@ -19,7 +19,7 @@ import {
   CreateIngredientDto,
   ImportStockDto,
   InventoryService,
-  SetDishIngredientDto,
+  SetDishIngredientsPayloadDto,
 } from './inventory.service';
 
 @Controller('admin/ingredients')
@@ -82,7 +82,7 @@ export class InventoryController {
   @Post('dish/:dishId')
   setDishIngredients(
     @Param('dishId', ParseUUIDPipe) dishId: string,
-    @Body() body: { items: SetDishIngredientDto[] },
+    @Body() body: SetDishIngredientsPayloadDto,
   ) {
     return this.inventoryService.setDishIngredients(dishId, body.items);
   }

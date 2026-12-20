@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   CheckCircle2,
+  ClipboardList,
   ExternalLink,
   Flame,
   MapPin,
@@ -33,6 +34,24 @@ function getPrimaryDishImage(dish: Dish): string | null {
   const images = dish.images ?? [];
   const primary = images.find((i) => i.isPrimary) ?? images[0];
   return resolveUploadUrl(primary?.url);
+}
+
+interface AdminIngredientOption {
+  id: string;
+  name: string;
+  unit: string;
+  stockQty?: number;
+}
+
+interface DishIngredientRecord {
+  ingredientId: string;
+  qtyPerDish: number;
+  ingredient?: AdminIngredientOption;
+}
+
+interface RecipeRow {
+  ingredientId: string;
+  qtyPerDish: string;
 }
 
 export default function AdminDishesPage() {
@@ -84,6 +103,13 @@ export default function AdminDishesPage() {
   // Delete confirm
   const [deleteTarget, setDeleteTarget] = useState<Dish | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+
+  // Recipe (Công thức nguyên liệu) modal
+  const [allIngredients, setAllIngredients] = useState<AdminIngredientOption[]>([]);
+  const [recipeModal, setRecipeModal] = useState<Dish | null>(null);
+  const [recipeRows, setRecipeRows] = useState<RecipeRow[]>([]);
+  const [recipeLoading, setRecipeLoading] = useState(false);
+  const [recipeSaving, setRecipeSaving] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -304,6 +330,68 @@ export default function AdminDishesPage() {
       toast.error(err instanceof Error ? err.message : 'Lỗi xóa món ăn');
     } finally {
       setDeleteLoading(false);
+    }
+  };
+
+  const openRecipe = async (d: Dish) => {
+    setRecipeModal(d);
+    setRecipeRows([]);
+    setRecipeLoading(true);
+    try {
+      const [ingList, currentFormula] = await Promise.all([
+        fetchApi<AdminIngredientOption[]>('/admin/ingredients'),
+        fetchApi<DishIngredientRecord[]>(`/admin/ingredients/dish/${d.id}`),
+      ]);
+      setAllIngredients(Array.isArray(ingList) ? ingList : []);
+      const rows = (Array.isArray(currentFormula) ? currentFormula : []).map((f) => ({
+        ingredientId: f.ingredientId,
+        qtyPerDish: String(Number(f.qtyPerDish)),
+      }));
+      setRecipeRows(rows);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi tải công thức món ăn');
+    } finally {
+      setRecipeLoading(false);
+    }
+  };
+
+  const addRecipeRow = () => {
+    const usedIds = new Set(recipeRows.map((r) => r.ingredientId));
+    const nextIng =
+      allIngredients.find((i) => !usedIds.has(i.id)) ?? allIngredients[0];
+    if (!nextIng) {
+      toast.error('Chưa có nguyên liệu nào trong kho');
+      return;
+    }
+    setRecipeRows((prev) => [...prev, { ingredientId: nextIng.id, qtyPerDish: '0.1' }]);
+  };
+
+  const handleSaveRecipe = async () => {
+    if (!recipeModal) return;
+    const validItems = recipeRows
+      .filter((r) => r.ingredientId && Number(r.qtyPerDish) > 0)
+      .map((r) => ({
+        ingredientId: r.ingredientId,
+        qtyPerDish: Number(r.qtyPerDish),
+      }));
+
+    if (recipeRows.length > 0 && validItems.length !== recipeRows.length) {
+      toast.error('Định lượng mỗi nguyên liệu phải lớn hơn 0');
+      return;
+    }
+
+    setRecipeSaving(true);
+    try {
+      await fetchApi(`/admin/ingredients/dish/${recipeModal.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ items: validItems }),
+      });
+      toast.success(`Đã lưu công thức định lượng cho "${recipeModal.name}"`);
+      setRecipeModal(null);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi lưu công thức');
+    } finally {
+      setRecipeSaving(false);
     }
   };
 
@@ -532,6 +620,14 @@ export default function AdminDishesPage() {
                             }`}
                           >
                             {d.isAvailable ? 'Báo hết' : 'Mở bán'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openRecipe(d)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold rounded-lg transition"
+                          >
+                            <ClipboardList className="w-3.5 h-3.5" />
+                            <span>Công thức</span>
                           </button>
                           <button
                             type="button"
@@ -933,6 +1029,144 @@ export default function AdminDishesPage() {
                     : editLoading
                       ? 'Đang lưu...'
                       : 'Lưu thay đổi'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Công thức nguyên liệu */}
+      <AnimatePresence>
+        {recipeModal && (
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto"
+            onClick={() => !recipeSaving && setRecipeModal(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.2, ease: LUXURY_EASE }}
+              className="bg-white border border-slate-200 rounded-2xl p-6 max-w-xl w-full shadow-2xl my-8 max-h-[90vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-lg flex items-center gap-2">
+                    <ClipboardList className="w-5 h-5 text-sky-600" />
+                    <span>Công thức định lượng — {recipeModal.name}</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Hệ thống tự động trừ tồn kho theo định lượng này khi đơn hàng được xác nhận.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={recipeSaving}
+                  onClick={() => setRecipeModal(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {recipeLoading ? (
+                <div className="py-10 text-center text-sm text-slate-500">
+                  Đang tải công thức nguyên liệu...
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {recipeRows.length === 0 ? (
+                    <div className="py-6 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-xs text-slate-500">
+                      Món này chưa có định lượng nguyên liệu. Bấm &ldquo;Thêm nguyên liệu&rdquo; để thiết lập trừ kho tự động.
+                    </div>
+                  ) : (
+                    recipeRows.map((row, idx) => {
+                      const selectedIng = allIngredients.find((i) => i.id === row.ingredientId);
+                      return (
+                        <div
+                          key={idx}
+                          className="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50/60"
+                        >
+                          <select
+                            value={row.ingredientId}
+                            onChange={(e) =>
+                              setRecipeRows((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? { ...r, ingredientId: e.target.value } : r,
+                                ),
+                              )
+                            }
+                            className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 outline-none"
+                          >
+                            {allIngredients.map((ing) => (
+                              <option key={ing.id} value={ing.id}>
+                                {ing.name} (tồn: {Number(ing.stockQty ?? 0)} {ing.unit})
+                              </option>
+                            ))}
+                          </select>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.001"
+                              value={row.qtyPerDish}
+                              onChange={(e) =>
+                                setRecipeRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, qtyPerDish: e.target.value } : r,
+                                  ),
+                                )
+                              }
+                              className="w-24 px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white text-right tabular-nums focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 outline-none"
+                            />
+                            <span className="text-xs font-medium text-slate-600 w-10">
+                              {selectedIng?.unit || ''}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRecipeRows((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 transition"
+                              title="Xóa dòng"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={addRecipeRow}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-sky-300 bg-sky-50/50 hover:bg-sky-50 text-sky-700 text-xs font-semibold transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm nguyên liệu</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="flex gap-2.5 mt-6">
+                <button
+                  type="button"
+                  disabled={recipeSaving}
+                  onClick={() => setRecipeModal(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveRecipe}
+                  disabled={recipeSaving || recipeLoading}
+                  className="flex-1 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition disabled:opacity-50 shadow-xs"
+                >
+                  {recipeSaving ? 'Đang lưu...' : 'Lưu công thức'}
                 </button>
               </div>
             </motion.div>

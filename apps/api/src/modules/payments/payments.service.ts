@@ -10,6 +10,9 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { Order, OrderStatus } from '../orders/order.entity';
+import { OrderItem } from '../orders/order-item.entity';
+import { InventoryService } from '../inventory/inventory.service';
+import { Ingredient } from '../inventory/ingredient.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { Payment, PaymentMethod, PaymentStatus } from './payment.entity';
 import { Invoice } from './invoice.entity';
@@ -37,6 +40,9 @@ export class PaymentsService {
     private readonly notificationsService?: NotificationsService,
     @Optional()
     private readonly invoicePdfService?: InvoicePdfService,
+    @Optional()
+    @Inject(forwardRef(() => InventoryService))
+    private readonly inventoryService?: InventoryService,
   ) {}
 
   /**
@@ -82,9 +88,12 @@ export class PaymentsService {
    * → Payment → PAID, Order → COMPLETED, xuất Invoice
    */
   async confirmPayment(paymentId: string, confirmedById: string) {
+    let lowStockIngredients: Ingredient[] = [];
+
     const result = await this.dataSource.transaction(async (manager) => {
       const paymentRepo = manager.getRepository(Payment);
       const orderRepo = manager.getRepository(Order);
+      const orderItemRepo = manager.getRepository(OrderItem);
       const invoiceRepo = manager.getRepository(Invoice);
 
       const payment = await paymentRepo.findOne({
@@ -96,13 +105,27 @@ export class PaymentsService {
         throw new BadRequestException('Payment đã được xác nhận trước đó');
       }
 
+      // Đảm bảo trừ kho tự động (idempotent) ngay cả khi thu ngân xác nhận thanh toán thẳng từ PENDING
+      const order = payment.order;
+      if (this.inventoryService && order.status !== OrderStatus.CANCELLED) {
+        const orderItems = await orderItemRepo.find({
+          where: { orderId: order.id },
+        });
+        const deductRes = await this.inventoryService.deductForOrder(
+          order.id,
+          orderItems,
+          confirmedById,
+          manager,
+        );
+        lowStockIngredients = deductRes.lowStockIngredients;
+      }
+
       payment.status = PaymentStatus.PAID;
       payment.paidAt = new Date();
       payment.confirmedById = confirmedById;
       await paymentRepo.save(payment);
 
       // Chuyển đơn sang COMPLETED
-      const order = payment.order;
       if (order.status !== OrderStatus.COMPLETED) {
         order.status = OrderStatus.COMPLETED;
         await orderRepo.save(order);
@@ -127,6 +150,13 @@ export class PaymentsService {
         relations: ['order', 'confirmedBy'],
       });
     });
+
+    // Phát cảnh báo tồn kho thấp sau khi transaction commit thành công
+    if (lowStockIngredients.length > 0 && this.inventoryService) {
+      for (const ing of lowStockIngredients) {
+        await this.inventoryService.notifyIfLowStock(ing);
+      }
+    }
 
     // Tự động tích điểm SAU KHI transaction đã commit (idempotent)
     if (result?.order?.id) {

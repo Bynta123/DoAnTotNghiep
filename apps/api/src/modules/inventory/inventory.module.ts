@@ -1,6 +1,7 @@
-import { forwardRef, Module } from '@nestjs/common';
+import { forwardRef, Logger, Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ComboItem } from '../combos/combo-item.entity';
+import { Dish } from '../menu/entities/dish.entity';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { KitchenModule } from '../orders/kitchen/kitchen.module';
 import { Ingredient } from './ingredient.entity';
@@ -11,7 +12,13 @@ import { InventoryService } from './inventory.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Ingredient, DishIngredient, StockMovement, ComboItem]),
+    TypeOrmModule.forFeature([
+      Ingredient,
+      DishIngredient,
+      StockMovement,
+      ComboItem,
+      Dish,
+    ]),
     NotificationsModule,
     forwardRef(() => KitchenModule),
   ],
@@ -19,4 +26,23 @@ import { InventoryService } from './inventory.service';
   providers: [InventoryService],
   exports: [InventoryService],
 })
-export class InventoryModule {}
+export class InventoryModule implements OnModuleInit {
+  private readonly logger = new Logger(InventoryModule.name);
+
+  constructor(private readonly inventoryService: InventoryService) {}
+
+  async onModuleInit() {
+    try {
+      const inserted = await this.inventoryService.seedDefaultRecipesIfEmpty();
+      if (inserted > 0) {
+        this.logger.log(
+          `Đã tự động khởi tạo ${inserted} dòng công thức nguyên liệu mặc định cho thực đơn.`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Chưa thể khởi tạo công thức nguyên liệu mặc định: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+}

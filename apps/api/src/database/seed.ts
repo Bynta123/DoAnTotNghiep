@@ -13,6 +13,8 @@ import { DiningTable, TableStatus } from '../modules/tables/dining-table.entity'
 import { MembershipTier } from '../modules/loyalty/membership-tier.entity';
 import { LoyaltyAccount } from '../modules/loyalty/loyalty-account.entity';
 import { Ingredient } from '../modules/inventory/ingredient.entity';
+import { DishIngredient } from '../modules/inventory/dish-ingredient.entity';
+import { DEFAULT_DISH_RECIPES } from '../modules/inventory/default-dish-recipes';
 
 async function seed() {
   console.log('🌱 Đang khởi tạo kết nối database để seed dữ liệu...');
@@ -96,8 +98,9 @@ async function seed() {
     await seedDiningTables();
     await seedMembershipTiers();
     await seedIngredients();
+    await seedDishIngredients();
 
-    console.log('✅ Hoàn thành seed toàn bộ dữ liệu mẫu (thực đơn, bàn, loyalty, kho)!');
+    console.log('✅ Hoàn thành seed toàn bộ dữ liệu mẫu (thực đơn, công thức, bàn, loyalty, kho)!');
   } catch (error) {
     console.error('❌ Lỗi khi seed dữ liệu:', error);
   } finally {
@@ -423,6 +426,46 @@ async function seedIngredients() {
       console.log(`  + Nguyên liệu: ${item.name} (${item.stockQty} ${item.unit})`);
     }
   }
+}
+
+async function seedDishIngredients() {
+  const dishRepo = AppDataSource.getRepository(Dish);
+  const ingRepo = AppDataSource.getRepository(Ingredient);
+  const dishIngRepo = AppDataSource.getRepository(DishIngredient);
+
+  const dishes = await dishRepo.find();
+  const ingredients = await ingRepo.find();
+  const dishBySlug = new Map(dishes.map((d) => [d.slug, d]));
+  const ingByName = new Map(
+    ingredients.map((i) => [i.name.trim().toLowerCase(), i]),
+  );
+
+  console.log('📜 Đang seed công thức định lượng món ăn (dish_ingredients)...');
+  let added = 0;
+  for (const [slug, recipeItems] of Object.entries(DEFAULT_DISH_RECIPES)) {
+    const dish = dishBySlug.get(slug);
+    if (!dish) continue;
+
+    for (const item of recipeItems) {
+      const ing = ingByName.get(item.ingredientName.trim().toLowerCase());
+      if (!ing) continue;
+
+      const existing = await dishIngRepo.findOne({
+        where: { dishId: dish.id, ingredientId: ing.id },
+      });
+      if (!existing) {
+        await dishIngRepo.save(
+          dishIngRepo.create({
+            dishId: dish.id,
+            ingredientId: ing.id,
+            qtyPerDish: item.qtyPerDish,
+          }),
+        );
+        added += 1;
+      }
+    }
+  }
+  console.log(`  + Đã nạp ${added} định lượng nguyên liệu mới cho các món ăn.`);
 }
 
 seed();

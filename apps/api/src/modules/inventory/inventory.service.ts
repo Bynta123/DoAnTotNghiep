@@ -15,8 +15,17 @@ import { KitchenGateway } from '../orders/kitchen/kitchen.gateway';
 import { Ingredient } from './ingredient.entity';
 import { DishIngredient } from './dish-ingredient.entity';
 import { StockMovement, StockMovementType } from './stock-movement.entity';
-import { IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsArray,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { Type } from 'class-transformer';
+import { Dish } from '../menu/entities/dish.entity';
+import { DEFAULT_DISH_RECIPES } from './default-dish-recipes';
 
 // --- DTOs nội bộ ----
 export class CreateIngredientDto {
@@ -34,6 +43,13 @@ export class ImportStockDto {
 export class SetDishIngredientDto {
   @IsString() ingredientId: string;
   @IsNumber() @Min(0.001) @Type(() => Number) qtyPerDish: number;
+}
+
+export class SetDishIngredientsPayloadDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SetDishIngredientDto)
+  items: SetDishIngredientDto[];
 }
 
 @Injectable()
@@ -161,16 +177,79 @@ export class InventoryService {
   }
 
   async setDishIngredients(dishId: string, items: SetDishIngredientDto[]) {
-    await this.dishIngRepo.delete({ dishId });
+    // Gộp các dòng trùng ingredientId (nếu người dùng chọn lặp) để không vi phạm UNIQUE
+    const merged = new Map<string, number>();
+    for (const item of items || []) {
+      const qty = Number(item.qtyPerDish || 0);
+      if (!item.ingredientId || qty <= 0) continue;
+      merged.set(
+        item.ingredientId,
+        Number(((merged.get(item.ingredientId) || 0) + qty).toFixed(3)),
+      );
+    }
 
-    const entries = items.map((item) =>
-      this.dishIngRepo.create({
-        dishId,
-        ingredientId: item.ingredientId,
-        qtyPerDish: item.qtyPerDish,
-      }),
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(DishIngredient);
+      await repo.delete({ dishId });
+
+      if (merged.size === 0) {
+        return [];
+      }
+
+      const entries = Array.from(merged.entries()).map(
+        ([ingredientId, qtyPerDish]) =>
+          repo.create({
+            dishId,
+            ingredientId,
+            qtyPerDish,
+          }),
+      );
+      await repo.save(entries);
+      return repo.find({
+        where: { dishId },
+        relations: ['ingredient'],
+      });
+    });
+  }
+
+  /**
+   * Khởi tạo an toàn công thức định lượng mặc định nếu bảng dish_ingredients đang hoàn toàn trống
+   * (phục vụ môi trường cloud deploy tự động như Render mà không ghi đè công thức Admin đã chỉnh).
+   */
+  async seedDefaultRecipesIfEmpty(): Promise<number> {
+    const existingCount = await this.dishIngRepo.count();
+    if (existingCount > 0) return 0;
+
+    const dishes = await this.dataSource.getRepository(Dish).find();
+    const ingredients = await this.ingredientRepo.find();
+    if (!dishes.length || !ingredients.length) return 0;
+
+    const dishBySlug = new Map(dishes.map((d) => [d.slug, d]));
+    const ingByName = new Map(
+      ingredients.map((i) => [i.name.trim().toLowerCase(), i]),
     );
-    return this.dishIngRepo.save(entries);
+
+    const toInsert: DishIngredient[] = [];
+    for (const [slug, recipeItems] of Object.entries(DEFAULT_DISH_RECIPES)) {
+      const dish = dishBySlug.get(slug);
+      if (!dish) continue;
+      for (const item of recipeItems) {
+        const ing = ingByName.get(item.ingredientName.trim().toLowerCase());
+        if (!ing) continue;
+        toInsert.push(
+          this.dishIngRepo.create({
+            dishId: dish.id,
+            ingredientId: ing.id,
+            qtyPerDish: item.qtyPerDish,
+          }),
+        );
+      }
+    }
+
+    if (toInsert.length > 0) {
+      await this.dishIngRepo.save(toInsert);
+    }
+    return toInsert.length;
   }
 
   // ─── Trừ kho khi đơn CONFIRMED (idempotent, hỗ trợ cả combo) ────────────────
