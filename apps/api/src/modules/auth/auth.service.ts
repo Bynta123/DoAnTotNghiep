@@ -3,6 +3,8 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -24,6 +26,7 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
+import { MailService } from './mail.service';
 import type { GoogleProfilePayload } from './strategies/google.strategy';
 
 @Injectable()
@@ -33,6 +36,8 @@ export class AuthService {
     private readonly userRepository: Repository<User>,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    @Optional()
+    private readonly mailService?: MailService,
   ) {}
 
   /**
@@ -274,11 +279,35 @@ export class AuthService {
       ? user.phone.replace(/(\d{3})\d+(\d{3})/, '$1****$2')
       : null;
 
-    // Hiện chưa tích hợp SMTP/SMS thực tế nên trả kèm mã xác thực để khách test trực tiếp
+    // Nếu đã cấu hình Gmail SMTP (SMTP_USER & SMTP_PASS) → gửi OTP thật qua email và KHÔNG trả mã ra response
+    if (this.mailService?.isConfigured()) {
+      try {
+        await this.mailService.sendPasswordResetOtp({
+          to: user.email,
+          fullName: user.fullName,
+          code: resetCode,
+          expiresInMinutes: 15,
+        });
+      } catch {
+        throw new ServiceUnavailableException(
+          'Không thể gửi email xác thực lúc này. Vui lòng thử lại sau ít phút.',
+        );
+      }
+
+      return {
+        message: `Đã gửi mã xác thực 6 chữ số về email ${maskedEmail} (hiệu lực 15 phút)`,
+        maskedTarget: maskedEmail,
+        deliveryChannel: 'EMAIL' as const,
+        expiresInMinutes: 15,
+      };
+    }
+
+    // Fallback khi môi trường dev/demo chưa cấu hình Gmail SMTP
     return {
       message: 'Mã xác thực đặt lại mật khẩu đã được tạo (hiệu lực 15 phút)',
       resetToken: resetCode,
       maskedTarget: dto.email.includes('@') ? maskedEmail : maskedPhone || maskedEmail,
+      deliveryChannel: 'DEMO' as const,
       expiresInMinutes: 15,
     };
   }

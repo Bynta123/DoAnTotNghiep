@@ -13,6 +13,7 @@ interface ForgotResponse {
   message: string;
   resetToken?: string;
   maskedTarget?: string;
+  deliveryChannel?: 'EMAIL' | 'DEMO';
   expiresInMinutes?: number;
 }
 
@@ -24,6 +25,7 @@ export default function ForgotPasswordPage() {
   const [identifier, setIdentifier] = useState('');
   const [token, setToken] = useState('');
   const [demoCode, setDemoCode] = useState<string | null>(null);
+  const [deliveryChannel, setDeliveryChannel] = useState<'EMAIL' | 'DEMO' | null>(null);
   const [maskedTarget, setMaskedTarget] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -40,9 +42,14 @@ export default function ForgotPasswordPage() {
         body: JSON.stringify({ email: identifier.trim() }),
       });
       setDemoCode(res.resetToken ?? null);
+      setDeliveryChannel(res.deliveryChannel ?? (res.resetToken ? 'DEMO' : 'EMAIL'));
       setMaskedTarget(res.maskedTarget ?? identifier.trim());
       setStep('reset');
-      toast.success('Đã tạo mã xác thực đặt lại mật khẩu');
+      toast.success(
+        res.deliveryChannel === 'EMAIL' || !res.resetToken
+          ? `Đã gửi mã xác thực về email ${res.maskedTarget ?? ''}`
+          : 'Đã tạo mã xác thực đặt lại mật khẩu',
+      );
     } catch (err: any) {
       setError(err instanceof Error ? err.message : 'Không thể gửi yêu cầu lúc này');
     } finally {
@@ -89,8 +96,10 @@ export default function ForgotPasswordPage() {
         <h1 className="font-serif text-xl text-white mt-4">Khôi phục mật khẩu</h1>
         <p className="text-white/60 text-xs mt-1">
           {step === 'request'
-            ? 'Nhập email hoặc số điện thoại đã đăng ký để nhận mã xác thực'
-            : `Nhập mã xác thực cho tài khoản ${maskedTarget ?? ''}`}
+            ? 'Nhập email hoặc số điện thoại đã đăng ký để nhận mã xác thực qua Gmail'
+            : deliveryChannel === 'EMAIL'
+              ? `Nhập mã 6 chữ số đã gửi về email ${maskedTarget ?? ''}`
+              : `Nhập mã xác thực cho tài khoản ${maskedTarget ?? ''}`}
         </p>
       </div>
 
@@ -169,6 +178,17 @@ export default function ForgotPasswordPage() {
         </form>
       ) : (
         <form onSubmit={handleResetPassword} className="space-y-4">
+          {deliveryChannel === 'EMAIL' && !demoCode && (
+            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs text-emerald-200 space-y-1">
+              <p className="font-semibold text-emerald-300">
+                ✉️ Đã gửi mã OTP về Gmail ({maskedTarget})
+              </p>
+              <p className="text-emerald-100/80">
+                Vui lòng kiểm tra Hộp thư đến (hoặc mục Thư rác / Spam). Mã có hiệu lực trong 15 phút.
+              </p>
+            </div>
+          )}
+
           {demoCode && (
             <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs space-y-2">
               <div className="flex items-center justify-between gap-2">

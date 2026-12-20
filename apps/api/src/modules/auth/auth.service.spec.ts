@@ -7,28 +7,45 @@ import { PHONE_IN_USE_MESSAGE } from '../../common/utils/phone.util';
 import { User } from '../users/entities/user.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { AuthService } from './auth.service';
+import { MailService } from './mail.service';
 
 describe('AuthService.register – Kiểm tra trùng số điện thoại', () => {
   let service: AuthService;
+  let mailServiceMock: {
+    isConfigured: jest.Mock;
+    sendPasswordResetOtp: jest.Mock;
+  };
   let userRepoMock: {
     findOne: jest.Mock;
     create: jest.Mock;
     save: jest.Mock;
     update: jest.Mock;
+    createQueryBuilder: jest.Mock;
   };
 
   beforeEach(async () => {
+    mailServiceMock = {
+      isConfigured: jest.fn(() => false),
+      sendPasswordResetOtp: jest.fn(async () => undefined),
+    };
+    const qbMock = {
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      getOne: jest.fn(),
+    };
     userRepoMock = {
       findOne: jest.fn(),
       create: jest.fn((data) => ({ id: 'new-user-id', ...data })),
       save: jest.fn(async (entity) => entity),
       update: jest.fn(async () => ({ affected: 1 })),
+      createQueryBuilder: jest.fn(() => qbMock),
     };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
         AuthService,
         { provide: getRepositoryToken(User), useValue: userRepoMock },
+        { provide: MailService, useValue: mailServiceMock },
         {
           provide: JwtService,
           useValue: {
@@ -89,5 +106,46 @@ describe('AuthService.register – Kiểm tra trùng số điện thoại', () =
       }),
     );
     expect(res.user.phone).toBe('0909888777');
+  });
+
+  it('gửi OTP qua Gmail và KHÔNG trả resetToken ra response khi SMTP đã cấu hình', async () => {
+    mailServiceMock.isConfigured.mockReturnValue(true);
+    const qb = userRepoMock.createQueryBuilder();
+    qb.getOne.mockResolvedValueOnce({
+      id: 'user-1',
+      email: 'khachhang@gmail.com',
+      fullName: 'Nguyễn Văn Nam',
+      phone: '0905555555',
+      isActive: true,
+    });
+
+    const res = await service.forgotPassword({ email: 'khachhang@gmail.com' });
+
+    expect(mailServiceMock.sendPasswordResetOtp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'khachhang@gmail.com',
+        expiresInMinutes: 15,
+      }),
+    );
+    expect(res.deliveryChannel).toBe('EMAIL');
+    expect('resetToken' in res).toBe(false);
+  });
+
+  it('giữ fallback DEMO khi chưa cấu hình SMTP_USER / SMTP_PASS', async () => {
+    mailServiceMock.isConfigured.mockReturnValue(false);
+    const qb = userRepoMock.createQueryBuilder();
+    qb.getOne.mockResolvedValueOnce({
+      id: 'user-1',
+      email: 'khachhang@gmail.com',
+      fullName: 'Nguyễn Văn Nam',
+      phone: '0905555555',
+      isActive: true,
+    });
+
+    const res = await service.forgotPassword({ email: '0905555555' });
+
+    expect(mailServiceMock.sendPasswordResetOtp).not.toHaveBeenCalled();
+    expect(res.deliveryChannel).toBe('DEMO');
+    expect(res.resetToken).toMatch(/^\d{6}$/);
   });
 });
