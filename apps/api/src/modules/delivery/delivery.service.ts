@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   forwardRef,
   Inject,
   Injectable,
@@ -11,6 +12,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Delivery, DeliveryStatus } from './delivery.entity';
 import { Order, OrderFulfillment, OrderStatus } from '../orders/order.entity';
+import { UserRole } from '../users/enums/user-role.enum';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { InventoryService } from '../inventory/inventory.service';
@@ -28,10 +30,11 @@ import { GeocodingService } from './geocoding.service';
 
 @Injectable()
 export class DeliveryService {
-  /** Tọa độ nhà hàng (cấu hình qua .env) */
+  /** Tọa độ và địa chỉ nhà hàng (cấu hình qua .env) */
   private readonly restaurantLat: number;
   private readonly restaurantLng: number;
   private readonly radiusKm: number;
+  private readonly restaurantAddress: string;
 
   constructor(
     private readonly config: ConfigService,
@@ -54,18 +57,61 @@ export class DeliveryService {
     this.restaurantLat = Number(config.get('RESTAURANT_LAT', 10.0452));
     this.restaurantLng = Number(config.get('RESTAURANT_LNG', 105.7469));
     this.radiusKm = Number(config.get('DELIVERY_RADIUS_KM', 5));
+    this.restaurantAddress =
+      config.get<string>('RESTAURANT_ADDRESS') ||
+      '106 Hai Bà Trưng, Phường Tân An, Quận Ninh Kiều, TP. Cần Thơ';
   }
 
   getDeliveryConfig() {
     return {
       restaurantLat: this.restaurantLat,
       restaurantLng: this.restaurantLng,
+      restaurantAddress: this.restaurantAddress,
       radiusKm: this.radiusKm,
       feeTiers: [
         { maxKm: 2, fee: 15_000 },
         { maxKm: 4, fee: 25_000 },
         { maxKm: this.radiusKm, fee: 35_000 },
       ],
+    };
+  }
+
+  /**
+   * Đảm bảo thông tin địa chỉ, tọa độ và khoảng cách giao hàng đầy đủ cho shipper
+   * (fallback sang địa chỉ mặc định của khách nếu đơn cũ thiếu snapshot).
+   */
+  private resolveOrderDeliveryInfo(order: Order) {
+    const customerAddresses = order.customer?.addresses ?? [];
+    const fallbackAddress =
+      customerAddresses.find((a) => a.isDefault) ?? customerAddresses[0] ?? null;
+
+    const deliveryAddress =
+      order.deliveryAddress?.trim() ||
+      fallbackAddress?.fullAddress?.trim() ||
+      null;
+
+    const rawLat =
+      order.deliveryLat != null ? Number(order.deliveryLat) : fallbackAddress?.lat != null ? Number(fallbackAddress.lat) : null;
+    const rawLng =
+      order.deliveryLng != null ? Number(order.deliveryLng) : fallbackAddress?.lng != null ? Number(fallbackAddress.lng) : null;
+
+    const deliveryLat = rawLat != null && Number.isFinite(rawLat) ? rawLat : null;
+    const deliveryLng = rawLng != null && Number.isFinite(rawLng) ? rawLng : null;
+
+    let distanceKm =
+      order.distanceKm != null && Number.isFinite(Number(order.distanceKm))
+        ? Number(order.distanceKm)
+        : null;
+
+    if (distanceKm == null && deliveryLat != null && deliveryLng != null) {
+      distanceKm = this.quoteByCoordinates(deliveryLat, deliveryLng).distanceKm;
+    }
+
+    return {
+      deliveryAddress,
+      deliveryLat,
+      deliveryLng,
+      distanceKm,
     };
   }
 
@@ -161,7 +207,10 @@ export class DeliveryService {
    * Phân công shipper cho đơn giao hàng
    */
   async assign(orderId: string, dto: AssignDeliveryDto) {
-    const order = await this.orderRepo.findOne({ where: { id: orderId } });
+    const order = await this.orderRepo.findOne({
+      where: { id: orderId },
+      relations: ['customer', 'customer.addresses'],
+    });
     if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
 
     if (order.fulfillment !== OrderFulfillment.DELIVERY) {
@@ -178,6 +227,20 @@ export class DeliveryService {
     });
     if (existing) throw new BadRequestException('Đơn đã có shipper được phân công');
 
+    const resolvedAddress = this.resolveOrderDeliveryInfo(order);
+    if (!order.deliveryAddress && resolvedAddress.deliveryAddress) {
+      order.deliveryAddress = resolvedAddress.deliveryAddress;
+    }
+    if (order.deliveryLat == null && resolvedAddress.deliveryLat != null) {
+      order.deliveryLat = resolvedAddress.deliveryLat;
+    }
+    if (order.deliveryLng == null && resolvedAddress.deliveryLng != null) {
+      order.deliveryLng = resolvedAddress.deliveryLng;
+    }
+    if (order.distanceKm == null && resolvedAddress.distanceKm != null) {
+      order.distanceKm = resolvedAddress.distanceKm;
+    }
+
     const delivery = this.deliveryRepo.create({
       orderId,
       shipperId: dto.shipperId,
@@ -192,10 +255,19 @@ export class DeliveryService {
 
     this.kitchenGateway?.emitOrderStatusUpdated(order);
     try {
+      const addressText = resolvedAddress.deliveryAddress || 'địa chỉ khách hàng';
+      const distanceText =
+        resolvedAddress.distanceKm != null
+          ? ` (~${resolvedAddress.distanceKm} km)`
+          : '';
+      const customerText = order.customer?.fullName
+        ? ` · Khách: ${order.customer.fullName}${order.customer.phone ? ` (${order.customer.phone})` : ''}`
+        : '';
+
       await this.notificationsService?.createNotification(
         dto.shipperId,
         `Được phân công giao đơn #${order.orderCode}`,
-        `Vui lòng nhận món tại quán và giao đến: ${order.deliveryAddress || 'địa chỉ khách hàng'}.`,
+        `Nhận món tại quán (${this.restaurantAddress}) và giao đến: ${addressText}${distanceText}${customerText}.`,
       );
       if (order.customerId) {
         await this.notificationsService?.createNotification(
@@ -214,12 +286,25 @@ export class DeliveryService {
   /**
    * Cập nhật trạng thái giao hàng (Shipper / Admin)
    */
-  async updateStatus(deliveryId: string, dto: UpdateDeliveryStatusDto) {
+  async updateStatus(
+    deliveryId: string,
+    dto: UpdateDeliveryStatusDto,
+    actor?: { sub: string; role: UserRole },
+  ) {
     const delivery = await this.deliveryRepo.findOne({
       where: { id: deliveryId },
       relations: ['order'],
     });
     if (!delivery) throw new NotFoundException('Không tìm thấy bản ghi giao hàng');
+
+    if (
+      actor?.role === UserRole.SHIPPER &&
+      delivery.shipperId !== actor.sub
+    ) {
+      throw new ForbiddenException(
+        'Bạn không có quyền cập nhật đơn giao hàng của tài xế khác',
+      );
+    }
 
     delivery.status = dto.status;
     if (dto.failReason) delivery.failReason = dto.failReason;
@@ -293,12 +378,100 @@ export class DeliveryService {
     return saved;
   }
 
-  /** Lấy danh sách đơn của shipper đang đăng nhập */
-  async getMyDeliveries(shipperId: string) {
-    return this.deliveryRepo.find({
-      where: { shipperId },
-      relations: ['order', 'order.items'],
+  /** Lấy danh sách đơn giao hàng (Shipper xem đơn của mình, Admin xem tất cả) */
+  async getMyDeliveries(
+    userId: string,
+    role: UserRole = UserRole.SHIPPER,
+  ) {
+    const deliveries = await this.deliveryRepo.find({
+      ...(role === UserRole.ADMIN ? {} : { where: { shipperId: userId } }),
+      relations: [
+        'order',
+        'order.items',
+        'order.customer',
+        'order.customer.addresses',
+        'order.payments',
+        'shipper',
+      ],
       order: { assignedAt: 'DESC' },
+    });
+
+    const pickup = {
+      name: 'Hương Quê',
+      address: this.restaurantAddress,
+      lat: this.restaurantLat,
+      lng: this.restaurantLng,
+    };
+
+    return deliveries.map((d) => {
+      const resolved = d.order
+        ? this.resolveOrderDeliveryInfo(d.order)
+        : {
+            deliveryAddress: null,
+            deliveryLat: null,
+            deliveryLng: null,
+            distanceKm: null,
+          };
+
+      return {
+        id: d.id,
+        orderId: d.orderId,
+        shipperId: d.shipperId,
+        status: d.status,
+        failReason: d.failReason ?? null,
+        assignedAt: d.assignedAt,
+        deliveredAt: d.deliveredAt ?? null,
+        pickup,
+        shipper: d.shipper
+          ? {
+              id: d.shipper.id,
+              fullName: d.shipper.fullName,
+              phone: d.shipper.phone ?? null,
+              email: d.shipper.email,
+            }
+          : null,
+        order: d.order
+          ? {
+              id: d.order.id,
+              orderCode: d.order.orderCode,
+              status: d.order.status,
+              fulfillment: d.order.fulfillment,
+              subtotal: Number(d.order.subtotal || 0),
+              discountAmount: Number(d.order.discountAmount || 0),
+              pointsDiscount: Number(d.order.pointsDiscount || 0),
+              shippingFee: Number(d.order.shippingFee || 0),
+              total: Number(d.order.total || 0),
+              deliveryAddress: resolved.deliveryAddress,
+              deliveryLat: resolved.deliveryLat,
+              deliveryLng: resolved.deliveryLng,
+              distanceKm: resolved.distanceKm,
+              note: d.order.note ?? null,
+              createdAt: d.order.createdAt,
+              customer: d.order.customer
+                ? {
+                    id: d.order.customer.id,
+                    fullName: d.order.customer.fullName,
+                    phone: d.order.customer.phone ?? null,
+                    email: d.order.customer.email,
+                  }
+                : null,
+              items: (d.order.items ?? []).map((item) => ({
+                id: item.id,
+                nameSnapshot: item.nameSnapshot,
+                unitPriceSnapshot: Number(item.unitPriceSnapshot || 0),
+                quantity: item.quantity,
+                note: item.note ?? null,
+              })),
+              payments: (d.order.payments ?? []).map((p) => ({
+                id: p.id,
+                method: p.method,
+                amount: Number(p.amount || 0),
+                status: p.status,
+                paidAt: p.paidAt ?? null,
+              })),
+            }
+          : null,
+      };
     });
   }
 }

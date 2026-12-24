@@ -15,6 +15,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { UserRole } from '../users/enums/user-role.enum';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 import { DeliveryService } from './delivery.service';
 import {
   DeliveryQuoteDto,
@@ -85,14 +86,15 @@ export class DeliveryController {
   updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateDeliveryStatusDto,
+    @CurrentUser() user: JwtPayload,
   ) {
-    return this.deliveryService.updateStatus(id, dto);
+    return this.deliveryService.updateStatus(id, dto, user);
   }
 
-  /** Shipper xem đơn của mình */
-  @Roles(UserRole.SHIPPER)
+  /** Shipper xem đơn của mình; Admin xem toàn bộ chuyến giao hàng */
+  @Roles(UserRole.SHIPPER, UserRole.ADMIN)
   @Get('my')
-  myDeliveries(@CurrentUser('sub') userId: string) {
-    return this.deliveryService.getMyDeliveries(userId);
+  myDeliveries(@CurrentUser() user: JwtPayload) {
+    return this.deliveryService.getMyDeliveries(user.sub, user.role);
   }
 }

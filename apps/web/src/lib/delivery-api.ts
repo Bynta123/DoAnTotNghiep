@@ -36,8 +36,94 @@ export interface DeliveryQuoteResponse {
 export interface DeliveryConfig {
   restaurantLat: number;
   restaurantLng: number;
+  restaurantAddress?: string;
   radiusKm: number;
   feeTiers: Array<{ maxKm: number; fee: number }>;
+}
+
+export type ShipperDeliveryStatus =
+  | 'ASSIGNED'
+  | 'DELIVERING'
+  | 'DELIVERED'
+  | 'FAILED';
+
+export interface ShipperDeliveryPickup {
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+}
+
+export interface ShipperDeliveryOrderItem {
+  id: string;
+  nameSnapshot: string;
+  unitPriceSnapshot: number;
+  quantity: number;
+  note?: string | null;
+}
+
+export interface ShipperDeliveryPayment {
+  id: string;
+  method: 'CASH' | 'COD' | 'VIETQR';
+  amount: number;
+  status: 'PENDING' | 'PAID' | 'FAILED';
+  paidAt?: string | null;
+}
+
+export interface ShipperDelivery {
+  id: string;
+  orderId: string;
+  shipperId: string;
+  status: ShipperDeliveryStatus;
+  assignedAt: string;
+  deliveredAt?: string | null;
+  failReason?: string | null;
+  pickup?: ShipperDeliveryPickup;
+  shipper?: {
+    id: string;
+    fullName: string;
+    phone?: string | null;
+    email?: string;
+  } | null;
+  order?: {
+    id: string;
+    orderCode: string;
+    status?: string;
+    fulfillment?: string;
+    subtotal?: number;
+    discountAmount?: number;
+    pointsDiscount?: number;
+    shippingFee?: number;
+    total: number;
+    deliveryAddress: string | null;
+    deliveryLat?: number | null;
+    deliveryLng?: number | null;
+    distanceKm?: number | null;
+    note?: string | null;
+    createdAt?: string;
+    customer?: {
+      id?: string;
+      fullName: string;
+      phone?: string | null;
+      email?: string;
+    } | null;
+    items?: ShipperDeliveryOrderItem[];
+    payments?: ShipperDeliveryPayment[];
+  } | null;
+}
+
+export async function fetchMyDeliveries(): Promise<ShipperDelivery[]> {
+  return fetchApi<ShipperDelivery[]>('/delivery/my');
+}
+
+export async function updateDeliveryStatus(
+  deliveryId: string,
+  payload: { status: ShipperDeliveryStatus; failReason?: string },
+): Promise<ShipperDelivery> {
+  return fetchApi<ShipperDelivery>(`/delivery/${deliveryId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function fetchDeliveryConfig(): Promise<DeliveryConfig> {
