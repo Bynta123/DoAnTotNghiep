@@ -12,9 +12,11 @@ import { User } from '../users/entities/user.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 
 export type ReportPeriod = 'day' | 'week' | 'month';
+export type ReportGranularity = 'hour' | 'day' | 'month';
 
 export interface ResolvedDateWindow {
   period: ReportPeriod;
+  granularity: ReportGranularity;
   fromStr: string;
   toStr: string;
   startDate: Date;
@@ -35,6 +37,14 @@ const WEEKDAY_VN = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
+}
+
+const HOUR_KEYS = Array.from({ length: 24 }, (_, h) => `${pad2(h)}:00`);
+
+function formatDmy(ymd: string): string {
+  const parts = ymd.split('-');
+  if (parts.length !== 3) return ymd;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
 function formatYmd(year: number, month: number, day: number): string {
@@ -123,14 +133,20 @@ export class ReportsService {
 
     if (params.from && params.to) {
       const { startDate, endDate } = this.parseDateRange(params.from, params.to);
+      const isSingleDay = params.from === params.to;
       return {
         period,
+        granularity: isSingleDay ? 'hour' : 'day',
         fromStr: params.from,
         toStr: params.to,
         startDate: startDate!,
         endDate: endDate!,
-        label: `Từ ${params.from} đến ${params.to}`,
-        fileSuffix: `${period === 'month' ? 'thang' : period === 'week' ? 'tuan' : 'ngay'}-${params.from}`,
+        label: isSingleDay
+          ? `Ngày ${formatDmy(params.from)}`
+          : `Từ ${formatDmy(params.from)} đến ${formatDmy(params.to)}`,
+        fileSuffix: isSingleDay
+          ? `ngay-${params.from}`
+          : `${period === 'month' ? 'thang' : period === 'week' ? 'tuan' : 'ngay'}-${params.from}_den_${params.to}`,
         dayKeys: enumerateDays(params.from, params.to),
       };
     }
@@ -150,11 +166,12 @@ export class ReportsService {
       const { startDate, endDate } = this.parseDateRange(fromStr, toStr);
       return {
         period: 'month',
+        granularity: 'day',
         fromStr,
         toStr,
         startDate: startDate!,
         endDate: endDate!,
-        label: `Tháng ${pad2(month)}/${year} (${fromStr} – ${toStr})`,
+        label: `Tháng ${pad2(month)}/${year} (${formatDmy(fromStr)} – ${formatDmy(toStr)})`,
         fileSuffix: `thang-${year}-${pad2(month)}`,
         dayKeys: enumerateDays(fromStr, toStr),
       };
@@ -193,49 +210,117 @@ export class ReportsService {
       const { startDate, endDate } = this.parseDateRange(fromStr, toStr);
       return {
         period: 'week',
+        granularity: 'day',
         fromStr,
         toStr,
         startDate: startDate!,
         endDate: endDate!,
-        label: `Tuần ${fromStr} – ${toStr}`,
-        fileSuffix: `tuan-${fromStr}`,
+        label: `Tuần ${formatDmy(fromStr)} – ${formatDmy(toStr)}`,
+        fileSuffix: `tuan-${fromStr}_den_${toStr}`,
         dayKeys: enumerateDays(fromStr, toStr),
       };
     }
 
-    // period === 'day': mặc định 14 ngày gần nhất kết thúc ở `date` (hoặc hôm nay)
-    let endY = today.year;
-    let endM = today.month;
-    let endD = today.day;
+    // period === 'day': chỉ đúng 1 ngày duy nhất (`date` hoặc hôm nay theo giờ VN)
+    let targetY = today.year;
+    let targetM = today.month;
+    let targetD = today.day;
     if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date)) {
       const parts = params.date.split('-').map(Number);
-      endY = parts[0];
-      endM = parts[1];
-      endD = parts[2];
+      targetY = parts[0];
+      targetM = parts[1];
+      targetD = parts[2];
     }
-    const endUtc = new Date(Date.UTC(endY, endM - 1, endD));
-    const startUtc = new Date(endUtc.getTime() - 13 * 86400000);
-    const fromStr = formatYmd(
-      startUtc.getUTCFullYear(),
-      startUtc.getUTCMonth() + 1,
-      startUtc.getUTCDate(),
-    );
-    const toStr = formatYmd(endY, endM, endD);
-    const { startDate, endDate } = this.parseDateRange(fromStr, toStr);
+    const targetStr = formatYmd(targetY, targetM, targetD);
+    const { startDate, endDate } = this.parseDateRange(targetStr, targetStr);
     return {
       period: 'day',
-      fromStr,
-      toStr,
+      granularity: 'hour',
+      fromStr: targetStr,
+      toStr: targetStr,
       startDate: startDate!,
       endDate: endDate!,
-      label: `14 ngày (${fromStr} – ${toStr})`,
-      fileSuffix: `ngay-${toStr}`,
-      dayKeys: enumerateDays(fromStr, toStr),
+      label: `Ngày ${formatDmy(targetStr)}`,
+      fileSuffix: `ngay-${targetStr}`,
+      dayKeys: [targetStr],
     };
   }
 
   /**
-   * Báo cáo doanh thu theo ngày, tuần hoặc tháng
+   * Tính doanh thu và timeline cho một cửa sổ ngày đã chuẩn hóa:
+   * - granularity === 'hour' (1 ngày): gom theo 24 khung giờ 00:00 → 23:00 trong đúng ngày đó
+   * - granularity === 'day' (tuần / tháng): gom theo từng ngày trong đúng khoảng đó
+   */
+  private async getRevenueForWindow(window: ResolvedDateWindow) {
+    const isHourly = window.granularity === 'hour';
+    const pgFormat = isHourly ? 'HH24' : 'YYYY-MM-DD';
+
+    const completedRaw = await this.orderRepo
+      .createQueryBuilder('o')
+      .where('o.status = :status', { status: OrderStatus.COMPLETED })
+      .andWhere('o.created_at >= :startDate', { startDate: window.startDate })
+      .andWhere('o.created_at <= :endDate', { endDate: window.endDate })
+      .select(
+        `TO_CHAR(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', '${pgFormat}')`,
+        'period',
+      )
+      .addSelect('COUNT(o.id)', 'orderCount')
+      .addSelect('SUM(o.total)', 'revenue')
+      .groupBy(
+        `TO_CHAR(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', '${pgFormat}')`,
+      )
+      .orderBy('period', 'ASC')
+      .getRawMany();
+
+    const cancelledCount = await this.orderRepo
+      .createQueryBuilder('o')
+      .where('o.status = :cancelled', { cancelled: OrderStatus.CANCELLED })
+      .andWhere('o.created_at >= :startDate', { startDate: window.startDate })
+      .andWhere('o.created_at <= :endDate', { endDate: window.endDate })
+      .getCount();
+
+    const byBucket = new Map<string, { orderCount: number; revenue: number }>();
+    for (const r of completedRaw) {
+      const bucketKey = isHourly
+        ? `${String(r.period).padStart(2, '0')}:00`
+        : String(r.period);
+      byBucket.set(bucketKey, {
+        orderCount: parseInt(r.orderCount, 10) || 0,
+        revenue: parseFloat(r.revenue) || 0,
+      });
+    }
+
+    const keys = isHourly ? HOUR_KEYS : window.dayKeys;
+    const timeline = keys.map((key) => {
+      const entry = byBucket.get(key);
+      return {
+        period: key,
+        orderCount: entry?.orderCount ?? 0,
+        revenue: entry?.revenue ?? 0,
+      };
+    });
+
+    const totalRevenue = timeline.reduce((sum, item) => sum + item.revenue, 0);
+    const totalOrders = timeline.reduce((sum, item) => sum + item.orderCount, 0);
+    const averageOrderValue =
+      totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
+
+    return {
+      totalRevenue,
+      totalOrders,
+      cancelledOrders: cancelledCount,
+      averageOrderValue,
+      group: window.period,
+      granularity: window.granularity,
+      from: window.fromStr,
+      to: window.toStr,
+      periodLabel: window.label,
+      timeline,
+    };
+  }
+
+  /**
+   * Báo cáo doanh thu theo ngày (1 ngày theo giờ), tuần (Thứ 2 – Chủ nhật) hoặc tháng
    */
   async getRevenue(
     from?: string,
@@ -244,14 +329,15 @@ export class ReportsService {
     date?: string,
     week?: string,
     month?: string,
+    hasExplicitPeriod = false,
   ) {
-    // Nếu có period=week hoặc có chỉ định date/week/month cụ thể -> dùng cửa sổ thời gian liên tục theo ngày
-    const useContinuousWindow =
+    const useResolvedWindow =
+      hasExplicitPeriod ||
       group === 'week' ||
       Boolean(date || week || month) ||
       Boolean(from && to);
 
-    if (useContinuousWindow) {
+    if (useResolvedWindow) {
       const window = this.resolvePeriodWindow({
         period: group,
         date,
@@ -260,64 +346,7 @@ export class ReportsService {
         from,
         to,
       });
-
-      const completedRaw = await this.orderRepo
-        .createQueryBuilder('o')
-        .where('o.status = :status', { status: OrderStatus.COMPLETED })
-        .andWhere('o.created_at >= :startDate', { startDate: window.startDate })
-        .andWhere('o.created_at <= :endDate', { endDate: window.endDate })
-        .select(
-          `TO_CHAR(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`,
-          'period',
-        )
-        .addSelect('COUNT(o.id)', 'orderCount')
-        .addSelect('SUM(o.total)', 'revenue')
-        .groupBy(
-          `TO_CHAR(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`,
-        )
-        .orderBy('period', 'ASC')
-        .getRawMany();
-
-      const cancelledCount = await this.orderRepo
-        .createQueryBuilder('o')
-        .where('o.status = :cancelled', { cancelled: OrderStatus.CANCELLED })
-        .andWhere('o.created_at >= :startDate', { startDate: window.startDate })
-        .andWhere('o.created_at <= :endDate', { endDate: window.endDate })
-        .getCount();
-
-      const byDay = new Map<string, { orderCount: number; revenue: number }>();
-      for (const r of completedRaw) {
-        byDay.set(r.period, {
-          orderCount: parseInt(r.orderCount, 10) || 0,
-          revenue: parseFloat(r.revenue) || 0,
-        });
-      }
-
-      const timeline = window.dayKeys.map((dayKey) => {
-        const entry = byDay.get(dayKey);
-        return {
-          period: dayKey,
-          orderCount: entry?.orderCount ?? 0,
-          revenue: entry?.revenue ?? 0,
-        };
-      });
-
-      const totalRevenue = timeline.reduce((sum, item) => sum + item.revenue, 0);
-      const totalOrders = timeline.reduce((sum, item) => sum + item.orderCount, 0);
-      const averageOrderValue =
-        totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
-
-      return {
-        totalRevenue,
-        totalOrders,
-        cancelledOrders: cancelledCount,
-        averageOrderValue,
-        group,
-        from: window.fromStr,
-        to: window.toStr,
-        periodLabel: window.label,
-        timeline,
-      };
+      return this.getRevenueForWindow(window);
     }
 
     // Chế độ tổng hợp lịch sử cũ (group=day hoặc group=month không chọn ngày cụ thể)
@@ -380,12 +409,16 @@ export class ReportsService {
       cancelledOrders,
       averageOrderValue,
       group,
+      granularity: (group === 'month' ? 'month' : 'day') as ReportGranularity,
+      from: from ?? undefined,
+      to: to ?? undefined,
+      periodLabel: undefined as string | undefined,
       timeline,
     };
   }
 
   /**
-   * Xuất báo cáo Excel (.xlsx) 3 trang tính: Tổng quan, Chi tiết theo ngày, Top món bán chạy
+   * Xuất báo cáo Excel (.xlsx) 3 trang tính: Tổng quan, Chi tiết theo giờ/ngày, Top món bán chạy
    */
   async buildExcelReport(params: {
     period?: ReportPeriod;
@@ -396,17 +429,12 @@ export class ReportsService {
     to?: string;
   }): Promise<{ workbook: ExcelJS.Workbook; filename: string }> {
     const window = this.resolvePeriodWindow(params);
+    const isHourly = window.granularity === 'hour';
+    const cancelledPgFormat = isHourly ? 'HH24' : 'YYYY-MM-DD';
 
-    const [revenueData, topDishes, fulfillment, cancelledByDayRaw] =
+    const [revenueData, topDishes, fulfillment, cancelledBySlotRaw] =
       await Promise.all([
-        this.getRevenue(
-          window.fromStr,
-          window.toStr,
-          window.period,
-          params.date,
-          params.week,
-          params.month,
-        ),
+        this.getRevenueForWindow(window),
         this.getTopDishes(window.fromStr, window.toStr, 20),
         this.getOrdersByFulfillment(window.fromStr, window.toStr),
         this.orderRepo
@@ -415,19 +443,22 @@ export class ReportsService {
           .andWhere('o.created_at >= :startDate', { startDate: window.startDate })
           .andWhere('o.created_at <= :endDate', { endDate: window.endDate })
           .select(
-            `TO_CHAR(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`,
+            `TO_CHAR(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', '${cancelledPgFormat}')`,
             'period',
           )
           .addSelect('COUNT(o.id)', 'cancelledCount')
           .groupBy(
-            `TO_CHAR(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`,
+            `TO_CHAR(o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', '${cancelledPgFormat}')`,
           )
           .getRawMany(),
       ]);
 
     const cancelledMap = new Map<string, number>();
-    for (const row of cancelledByDayRaw) {
-      cancelledMap.set(row.period, parseInt(row.cancelledCount, 10) || 0);
+    for (const row of cancelledBySlotRaw) {
+      const slotKey = isHourly
+        ? `${String(row.period).padStart(2, '0')}:00`
+        : String(row.period);
+      cancelledMap.set(slotKey, parseInt(row.cancelledCount, 10) || 0);
     }
 
     const workbook = new ExcelJS.Workbook();
@@ -567,15 +598,25 @@ export class ReportsService {
       });
     }
 
-    // ── Sheet 2: Chi tiết theo ngày ──
-    const wsDaily = workbook.addWorksheet('Chi tiết theo ngày');
-    wsDaily.columns = [
-      { header: 'Ngày', key: 'date', width: 16 },
-      { header: 'Thứ', key: 'weekday', width: 14 },
-      { header: 'Đơn hoàn tất', key: 'orders', width: 16 },
-      { header: 'Đơn đã hủy', key: 'cancelled', width: 15 },
-      { header: 'Doanh thu (VND)', key: 'revenue', width: 24 },
-    ];
+    // ── Sheet 2: Chi tiết theo giờ (1 ngày) hoặc Chi tiết theo ngày (tuần / tháng) ──
+    const wsDaily = workbook.addWorksheet(
+      isHourly ? 'Chi tiết theo giờ' : 'Chi tiết theo ngày',
+    );
+    wsDaily.columns = isHourly
+      ? [
+          { header: 'Khung giờ', key: 'slot', width: 18 },
+          { header: 'Ngày', key: 'subCol', width: 16 },
+          { header: 'Đơn hoàn tất', key: 'orders', width: 16 },
+          { header: 'Đơn đã hủy', key: 'cancelled', width: 15 },
+          { header: 'Doanh thu (VND)', key: 'revenue', width: 24 },
+        ]
+      : [
+          { header: 'Ngày', key: 'slot', width: 16 },
+          { header: 'Thứ', key: 'subCol', width: 14 },
+          { header: 'Đơn hoàn tất', key: 'orders', width: 16 },
+          { header: 'Đơn đã hủy', key: 'cancelled', width: 15 },
+          { header: 'Doanh thu (VND)', key: 'revenue', width: 24 },
+        ];
 
     const dailyHeaderRow = wsDaily.getRow(1);
     dailyHeaderRow.height = 26;
@@ -589,18 +630,29 @@ export class ReportsService {
     let sumOrders = 0;
     let sumCancelled = 0;
     let sumRevenue = 0;
+    const singleDayLabel = formatDmy(window.fromStr);
 
     revenueData.timeline.forEach((item, idx) => {
-      const [y, m, d] = item.period.split('-').map(Number);
-      const weekday = WEEKDAY_VN[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] || '';
+      let slotLabel = item.period;
+      let subLabel = '';
+      if (isHourly) {
+        const hh = item.period.slice(0, 2);
+        slotLabel = `${hh}:00 – ${hh}:59`;
+        subLabel = singleDayLabel;
+      } else {
+        const [y, m, d] = item.period.split('-').map(Number);
+        slotLabel = formatDmy(item.period);
+        subLabel = WEEKDAY_VN[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] || '';
+      }
+
       const cancelled = cancelledMap.get(item.period) ?? 0;
       sumOrders += item.orderCount;
       sumCancelled += cancelled;
       sumRevenue += item.revenue;
 
       const row = wsDaily.addRow({
-        date: item.period,
-        weekday,
+        slot: slotLabel,
+        subCol: subLabel,
         orders: item.orderCount,
         cancelled,
         revenue: item.revenue,
@@ -620,8 +672,8 @@ export class ReportsService {
     });
 
     const dailyTotalRow = wsDaily.addRow({
-      date: 'TỔNG CỘNG',
-      weekday: '',
+      slot: 'TỔNG CỘNG',
+      subCol: '',
       orders: sumOrders,
       cancelled: sumCancelled,
       revenue: sumRevenue,
@@ -857,21 +909,26 @@ export class ReportsService {
   }
 
   /**
-   * Thống kê tổng quan nhanh (Dashboard Summary Cards)
+   * Thống kê tổng quan nhanh (Dashboard Summary Cards - theo giờ Việt Nam +07:00)
    */
   async getSummary() {
-    const now = new Date();
-    const todayStart = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-      0,
-      0,
-      0,
-      0,
+    const today = getVietnamToday();
+    const todayStr = formatYmd(today.year, today.month, today.day);
+    const todayRange = this.parseDateRange(todayStr, todayStr);
+    const todayStart = todayRange.startDate!;
+    const todayEnd = todayRange.endDate!;
+
+    const yesterdayUtc = new Date(
+      Date.UTC(today.year, today.month - 1, today.day) - 86400000,
     );
-    const yesterdayStart = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
-    const yesterdayEnd = new Date(todayStart.getTime() - 1);
+    const yesterdayStr = formatYmd(
+      yesterdayUtc.getUTCFullYear(),
+      yesterdayUtc.getUTCMonth() + 1,
+      yesterdayUtc.getUTCDate(),
+    );
+    const yesterdayRange = this.parseDateRange(yesterdayStr, yesterdayStr);
+    const yesterdayStart = yesterdayRange.startDate!;
+    const yesterdayEnd = yesterdayRange.endDate!;
 
     const todayRevenueRaw = await this.orderRepo
       .createQueryBuilder('o')
@@ -879,6 +936,7 @@ export class ReportsService {
       .addSelect('COUNT(o.id)', 'count')
       .where('o.status = :status', { status: OrderStatus.COMPLETED })
       .andWhere('o.created_at >= :todayStart', { todayStart })
+      .andWhere('o.created_at <= :todayEnd', { todayEnd })
       .getRawOne();
 
     const yesterdayRevenueRaw = await this.orderRepo

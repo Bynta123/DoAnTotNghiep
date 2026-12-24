@@ -68,6 +68,7 @@ interface RevenueData {
   cancelledOrders?: number;
   averageOrderValue: number;
   group: string;
+  granularity?: 'hour' | 'day' | 'month';
   from?: string;
   to?: string;
   periodLabel?: string;
@@ -136,15 +137,58 @@ function shiftMonthYm(ym: string, deltaMonths: number): string {
   return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}`;
 }
 
-function getWeekBoundsLabel(ymd: string): string {
+const SHORT_WEEKDAYS_VN = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const FULL_WEEKDAYS_VN = [
+  'Chủ nhật',
+  'Thứ 2',
+  'Thứ 3',
+  'Thứ 4',
+  'Thứ 5',
+  'Thứ 6',
+  'Thứ 7',
+];
+
+function formatYmdToDmy(ymd: string): string {
+  const parts = ymd.split('-');
+  if (parts.length !== 3) return ymd;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function getWeekdayIndexUtc(ymd: string): number | null {
+  const parts = ymd.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay();
+}
+
+function getShortWeekdayVn(ymd: string): string {
+  const idx = getWeekdayIndexUtc(ymd);
+  return idx === null ? '' : SHORT_WEEKDAYS_VN[idx];
+}
+
+function getFullWeekdayVn(ymd: string): string {
+  const idx = getWeekdayIndexUtc(ymd);
+  return idx === null ? '' : FULL_WEEKDAYS_VN[idx];
+}
+
+function getWeekRangeYmd(ymd: string): { fromStr: string; toStr: string; label: string } {
   const [y, m, d] = ymd.split('-').map(Number);
   const ref = new Date(Date.UTC(y, m - 1, d));
   const dow = ref.getUTCDay() || 7;
   const mon = new Date(ref.getTime() - (dow - 1) * 86400000);
   const sun = new Date(mon.getTime() + 6 * 86400000);
-  const fmt = (dt: Date) =>
-    `${pad2(dt.getUTCDate())}/${pad2(dt.getUTCMonth() + 1)}/${dt.getUTCFullYear()}`;
-  return `${fmt(mon)} – ${fmt(sun)}`;
+  const toYmd = (dt: Date) =>
+    `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+  const fromStr = toYmd(mon);
+  const toStr = toYmd(sun);
+  return {
+    fromStr,
+    toStr,
+    label: `${formatYmdToDmy(fromStr)} – ${formatYmdToDmy(toStr)}`,
+  };
+}
+
+function getWeekBoundsLabel(ymd: string): string {
+  return getWeekRangeYmd(ymd).label;
 }
 
 function formatCompactVnd(value: number): string {
@@ -163,10 +207,22 @@ interface RevenueTooltipProps {
 function RevenueTooltip({ active, payload, label }: RevenueTooltipProps) {
   if (!active || !payload?.length) return null;
   const item = payload[0].payload;
+  const isHourlySlot = /^\d{2}:\d{2}$/.test(item.period);
+  const isYmdDate = /^\d{4}-\d{2}-\d{2}$/.test(item.period);
+  const headingLabel = isHourlySlot
+    ? 'Khung giờ'
+    : 'Ngày';
+  const headingValue = isHourlySlot
+    ? `${item.period} – ${item.period.slice(0, 2)}:59`
+    : isYmdDate
+      ? `${getFullWeekdayVn(item.period)}, ${formatYmdToDmy(item.period)}`
+      : label || item.period;
+
   return (
-    <div className="bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xl rounded-xl px-4 py-3 text-xs space-y-1.5 min-w-[175px]">
+    <div className="bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xl rounded-xl px-4 py-3 text-xs space-y-1.5 min-w-[185px]">
       <p className="font-semibold text-slate-500 border-b border-slate-100 pb-1">
-        Ngày: <span className="text-slate-900 font-mono">{label}</span>
+        {headingLabel}:{' '}
+        <span className="text-slate-900 font-mono">{headingValue}</span>
       </p>
       <div className="flex items-center justify-between gap-4">
         <span className="text-slate-500">Doanh thu</span>
@@ -278,11 +334,12 @@ export default function AdminReportsPage() {
     setExportingExcel(true);
     try {
       const qs = buildPeriodQuery();
+      const weekRange = getWeekRangeYmd(selectedDate);
       const fallbackName =
         period === 'month'
           ? `Bao-cao-doanh-thu-thang-${selectedMonth}.xlsx`
           : period === 'week'
-            ? `Bao-cao-doanh-thu-tuan-${selectedDate}.xlsx`
+            ? `Bao-cao-doanh-thu-tuan-${weekRange.fromStr}_den_${weekRange.toStr}.xlsx`
             : `Bao-cao-doanh-thu-ngay-${selectedDate}.xlsx`;
       const savedName = await downloadFile(`/reports/export?${qs}`, fallbackName);
       toast.success(`Đã tải xuống báo cáo ${savedName}`);
@@ -329,15 +386,22 @@ export default function AdminReportsPage() {
 
   if (isLoading || !user || user.role !== 'ADMIN') return null;
 
-  const chartData = (revenue?.timeline || []).map((item) => ({
-    ...item,
-    revenue: Number(item.revenue || 0),
-    orderCount: Number(item.orderCount || 0),
-    shortLabel:
-      item.period.length === 10
-        ? `${item.period.slice(8, 10)}/${item.period.slice(5, 7)}`
-        : item.period,
-  }));
+  const isHourly = revenue?.granularity === 'hour' || period === 'day';
+
+  const chartData = (revenue?.timeline || []).map((item) => {
+    let shortLabel = item.period;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(item.period)) {
+      const ddmm = `${item.period.slice(8, 10)}/${item.period.slice(5, 7)}`;
+      shortLabel =
+        period === 'week' ? `${getShortWeekdayVn(item.period)} ${ddmm}` : ddmm;
+    }
+    return {
+      ...item,
+      revenue: Number(item.revenue || 0),
+      orderCount: Number(item.orderCount || 0),
+      shortLabel,
+    };
+  });
 
   const maxDishRevenue = Math.max(
     ...topDishes.map((d) => Number(d.totalRevenue || 0)),
@@ -361,7 +425,17 @@ export default function AdminReportsPage() {
       ? `Tuần ${getWeekBoundsLabel(selectedDate)}`
       : period === 'month'
         ? `Tháng ${selectedMonth.split('-').reverse().join('/')}`
-        : `14 ngày đến ${selectedDate}`);
+        : `Ngày ${formatYmdToDmy(selectedDate)}`);
+
+  const periodNoun =
+    period === 'day' ? 'trong ngày' : period === 'week' ? 'trong tuần' : 'trong tháng';
+
+  const chartHeading =
+    period === 'day'
+      ? `Diễn biến doanh thu theo giờ · ${activeRangeDisplay}`
+      : period === 'week'
+        ? `Diễn biến doanh thu trong tuần · ${activeRangeDisplay}`
+        : `Diễn biến doanh thu trong tháng · ${activeRangeDisplay}`;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6 font-sans print:p-0 print:space-y-4">
@@ -504,7 +578,7 @@ export default function AdminReportsPage() {
                   if (e.target.value) setSelectedDate(e.target.value);
                 }}
                 className="bg-transparent text-xs font-semibold text-slate-800 outline-none tabular-nums"
-                aria-label={period === 'week' ? 'Chọn ngày thuộc tuần cần xem' : 'Chọn ngày kết thúc'}
+                aria-label={period === 'week' ? 'Chọn ngày thuộc tuần cần xem' : 'Chọn ngày báo cáo'}
               />
             )}
           </div>
@@ -525,6 +599,20 @@ export default function AdminReportsPage() {
             aria-label="Kỳ sau"
           >
             <ChevronRight className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (period === 'month') {
+                setSelectedMonth(getCurrentMonthYm());
+              } else {
+                setSelectedDate(getTodayYmd());
+              }
+            }}
+            className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 hover:text-emerald-700 transition"
+          >
+            {period === 'month' ? 'Tháng này' : period === 'week' ? 'Tuần này' : 'Hôm nay'}
           </button>
 
           <span className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-3 py-1.5 rounded-xl tabular-nums">
@@ -556,10 +644,10 @@ export default function AdminReportsPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold text-slate-500">
-                  Doanh thu kỳ chọn
+                  Doanh thu {periodNoun}
                 </p>
                 <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums tracking-tight print:text-lg">
-                  {formatVnd(revenue?.totalRevenue ?? summary.todayRevenue)}
+                  {formatVnd(revenue?.totalRevenue ?? 0)}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0 print:hidden">
@@ -589,9 +677,11 @@ export default function AdminReportsPage() {
           <div className="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80 print:p-3 print:shadow-none">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold text-slate-500">Đơn hoàn tất kỳ chọn</p>
+                <p className="text-xs font-semibold text-slate-500">
+                  Đơn hoàn tất {periodNoun}
+                </p>
                 <p className="text-2xl font-bold text-slate-900 mt-2 tabular-nums tracking-tight print:text-lg">
-                  {revenue?.totalOrders ?? summary.todayOrdersCount}{' '}
+                  {revenue?.totalOrders ?? 0}{' '}
                   <span className="text-sm font-medium text-slate-400">đơn</span>
                 </p>
               </div>
@@ -669,7 +759,7 @@ export default function AdminReportsPage() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-100 mb-6">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-slate-900">
-              Diễn biến doanh thu · {activeRangeDisplay}
+              {chartHeading}
             </h2>
             {revenue && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1.5">
@@ -830,15 +920,19 @@ export default function AdminReportsPage() {
         )}
       </section>
 
-      {/* Print-Only Daily Revenue Summary Table */}
+      {/* Print-Only Revenue Summary Table */}
       <section className="hidden print:block border border-slate-300 rounded-xl p-4 print-avoid-break">
         <h2 className="text-sm font-bold text-slate-900 uppercase mb-3">
-          Chi tiết doanh thu theo ngày ({activeRangeDisplay})
+          {isHourly
+            ? `Chi tiết doanh thu theo giờ (${activeRangeDisplay})`
+            : `Chi tiết doanh thu theo ngày (${activeRangeDisplay})`}
         </h2>
         <table className="w-full text-xs border-collapse">
           <thead>
             <tr className="border-b border-slate-300 bg-slate-100">
-              <th className="text-left py-1.5 px-2">Ngày</th>
+              <th className="text-left py-1.5 px-2">
+                {isHourly ? 'Khung giờ' : 'Ngày'}
+              </th>
               <th className="text-right py-1.5 px-2">Số đơn hoàn tất</th>
               <th className="text-right py-1.5 px-2">Doanh thu (VND)</th>
             </tr>
@@ -846,7 +940,11 @@ export default function AdminReportsPage() {
           <tbody className="divide-y divide-slate-200">
             {chartData.map((row) => (
               <tr key={row.period}>
-                <td className="py-1 px-2 font-mono">{row.period}</td>
+                <td className="py-1 px-2 font-mono">
+                  {isHourly
+                    ? `${row.period} – ${row.period.slice(0, 2)}:59`
+                    : `${getFullWeekdayVn(row.period)}, ${formatYmdToDmy(row.period)}`}
+                </td>
                 <td className="py-1 px-2 text-right tabular-nums">{row.orderCount}</td>
                 <td className="py-1 px-2 text-right font-semibold tabular-nums">
                   {formatVnd(row.revenue)}

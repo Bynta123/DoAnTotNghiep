@@ -43,6 +43,7 @@ export class ReportsController {
       date,
       week,
       month,
+      Boolean(period),
     );
   }
 
@@ -86,9 +87,9 @@ export class ReportsController {
     @Query('month') month?: string,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit = 10,
   ) {
-    if (!from && !to && (period === 'week' || date || week || month)) {
+    if (!from && !to && (period || date || week || month)) {
       const win = this.reportsService.resolvePeriodWindow({
-        period: period || 'week',
+        period: period || 'day',
         date,
         week,
         month,
@@ -107,9 +108,9 @@ export class ReportsController {
     @Query('week') week?: string,
     @Query('month') month?: string,
   ) {
-    if (!from && !to && (period === 'week' || date || week || month)) {
+    if (!from && !to && (period || date || week || month)) {
       const win = this.reportsService.resolvePeriodWindow({
-        period: period || 'week',
+        period: period || 'day',
         date,
         week,
         month,
