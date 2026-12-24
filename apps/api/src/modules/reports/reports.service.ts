@@ -142,7 +142,7 @@ export class ReportsService {
         startDate: startDate!,
         endDate: endDate!,
         label: isSingleDay
-          ? `Ngày ${formatDmy(params.from)}`
+          ? `Ngày ${formatDmy(params.from)} (00:00 – 24:00)`
           : `Từ ${formatDmy(params.from)} đến ${formatDmy(params.to)}`,
         fileSuffix: isSingleDay
           ? `ngay-${params.from}`
@@ -240,7 +240,7 @@ export class ReportsService {
       toStr: targetStr,
       startDate: startDate!,
       endDate: endDate!,
-      label: `Ngày ${formatDmy(targetStr)}`,
+      label: `Ngày ${formatDmy(targetStr)} (00:00 – 24:00)`,
       fileSuffix: `ngay-${targetStr}`,
       dayKeys: [targetStr],
     };
@@ -636,8 +636,9 @@ export class ReportsService {
       let slotLabel = item.period;
       let subLabel = '';
       if (isHourly) {
-        const hh = item.period.slice(0, 2);
-        slotLabel = `${hh}:00 – ${hh}:59`;
+        const hourNum = Number(item.period.slice(0, 2));
+        const nextHour = pad2(hourNum + 1);
+        slotLabel = `${pad2(hourNum)}:00 – ${nextHour}:00`;
         subLabel = singleDayLabel;
       } else {
         const [y, m, d] = item.period.split('-').map(Number);

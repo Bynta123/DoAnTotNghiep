@@ -204,6 +204,12 @@ interface RevenueTooltipProps {
   label?: string;
 }
 
+function formatHourSlotRange(periodStr: string): string {
+  const hour = Number(periodStr.slice(0, 2));
+  if (!Number.isFinite(hour)) return periodStr;
+  return `${pad2(hour)}:00 – ${pad2(hour + 1)}:00`;
+}
+
 function RevenueTooltip({ active, payload, label }: RevenueTooltipProps) {
   if (!active || !payload?.length) return null;
   const item = payload[0].payload;
@@ -213,7 +219,7 @@ function RevenueTooltip({ active, payload, label }: RevenueTooltipProps) {
     ? 'Khung giờ'
     : 'Ngày';
   const headingValue = isHourlySlot
-    ? `${item.period} – ${item.period.slice(0, 2)}:59`
+    ? formatHourSlotRange(item.period)
     : isYmdDate
       ? `${getFullWeekdayVn(item.period)}, ${formatYmdToDmy(item.period)}`
       : label || item.period;
@@ -390,7 +396,9 @@ export default function AdminReportsPage() {
 
   const chartData = (revenue?.timeline || []).map((item) => {
     let shortLabel = item.period;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(item.period)) {
+    if (/^\d{2}:\d{2}$/.test(item.period)) {
+      shortLabel = `${Number(item.period.slice(0, 2))}h`;
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(item.period)) {
       const ddmm = `${item.period.slice(8, 10)}/${item.period.slice(5, 7)}`;
       shortLabel =
         period === 'week' ? `${getShortWeekdayVn(item.period)} ${ddmm}` : ddmm;
@@ -425,14 +433,14 @@ export default function AdminReportsPage() {
       ? `Tuần ${getWeekBoundsLabel(selectedDate)}`
       : period === 'month'
         ? `Tháng ${selectedMonth.split('-').reverse().join('/')}`
-        : `Ngày ${formatYmdToDmy(selectedDate)}`);
+        : `Ngày ${formatYmdToDmy(selectedDate)} (00:00 – 24:00)`);
 
   const periodNoun =
     period === 'day' ? 'trong ngày' : period === 'week' ? 'trong tuần' : 'trong tháng';
 
   const chartHeading =
     period === 'day'
-      ? `Diễn biến doanh thu theo giờ · ${activeRangeDisplay}`
+      ? `Diễn biến doanh thu 24 giờ · ${activeRangeDisplay}`
       : period === 'week'
         ? `Diễn biến doanh thu trong tuần · ${activeRangeDisplay}`
         : `Diễn biến doanh thu trong tháng · ${activeRangeDisplay}`;
@@ -833,89 +841,93 @@ export default function AdminReportsPage() {
             </p>
           </div>
         ) : (
-          <div className="h-80 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              {chartType === 'area' ? (
-                <AreaChart
-                  data={chartData}
-                  margin={{ top: 12, right: 16, left: 4, bottom: 4 }}
-                >
-                  <defs>
-                    <linearGradient id="hqRevenueGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#047857" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#047857" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <XAxis
-                    dataKey="shortLabel"
-                    tick={{ fill: '#64748b', fontSize: 11 }}
-                    axisLine={{ stroke: '#e2e8f0' }}
-                    tickLine={false}
-                    dy={8}
-                  />
-                  <YAxis
-                    tickFormatter={formatCompactVnd}
-                    tick={{ fill: '#64748b', fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={58}
-                  />
-                  <Tooltip content={<RevenueTooltip />} />
-                  <Area
-                    type="monotone"
-                    dataKey="revenue"
-                    stroke="#047857"
-                    strokeWidth={2.5}
-                    fillOpacity={1}
-                    fill="url(#hqRevenueGradient)"
-                    activeDot={{
-                      r: 6,
-                      fill: '#d97706',
-                      stroke: '#ffffff',
-                      strokeWidth: 2,
-                    }}
-                  />
-                </AreaChart>
-              ) : (
-                <BarChart
-                  data={chartData}
-                  margin={{ top: 12, right: 16, left: 4, bottom: 4 }}
-                >
-                  <defs>
-                    <linearGradient id="hqBarGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#047857" stopOpacity={0.95} />
-                      <stop offset="100%" stopColor="#10b981" stopOpacity={0.75} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <XAxis
-                    dataKey="shortLabel"
-                    tick={{ fill: '#64748b', fontSize: 11 }}
-                    axisLine={{ stroke: '#e2e8f0' }}
-                    tickLine={false}
-                    dy={8}
-                  />
-                  <YAxis
-                    tickFormatter={formatCompactVnd}
-                    tick={{ fill: '#64748b', fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={58}
-                  />
-                  <Tooltip
-                    content={<RevenueTooltip />}
-                    cursor={{ fill: 'rgba(15, 23, 42, 0.04)' }}
-                  />
-                  <Bar
-                    dataKey="revenue"
-                    fill="url(#hqBarGradient)"
-                    radius={[8, 8, 0, 0]}
-                    maxBarSize={42}
-                  />
-                </BarChart>
-              )}
-            </ResponsiveContainer>
+          <div className="overflow-x-auto">
+            <div className={`h-80 w-full ${isHourly ? 'min-w-[640px]' : ''}`}>
+              <ResponsiveContainer width="100%" height="100%">
+                {chartType === 'area' ? (
+                  <AreaChart
+                    data={chartData}
+                    margin={{ top: 12, right: 16, left: 4, bottom: 4 }}
+                  >
+                    <defs>
+                      <linearGradient id="hqRevenueGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#047857" stopOpacity={0.28} />
+                        <stop offset="95%" stopColor="#047857" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                    <XAxis
+                      dataKey="shortLabel"
+                      interval={isHourly ? 0 : 'preserveEnd'}
+                      tick={{ fill: '#64748b', fontSize: isHourly ? 10 : 11 }}
+                      axisLine={{ stroke: '#e2e8f0' }}
+                      tickLine={false}
+                      dy={8}
+                    />
+                    <YAxis
+                      tickFormatter={formatCompactVnd}
+                      tick={{ fill: '#64748b', fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={58}
+                    />
+                    <Tooltip content={<RevenueTooltip />} />
+                    <Area
+                      type="monotone"
+                      dataKey="revenue"
+                      stroke="#047857"
+                      strokeWidth={2.5}
+                      fillOpacity={1}
+                      fill="url(#hqRevenueGradient)"
+                      activeDot={{
+                        r: 6,
+                        fill: '#d97706',
+                        stroke: '#ffffff',
+                        strokeWidth: 2,
+                      }}
+                    />
+                  </AreaChart>
+                ) : (
+                  <BarChart
+                    data={chartData}
+                    margin={{ top: 12, right: 16, left: 4, bottom: 4 }}
+                  >
+                    <defs>
+                      <linearGradient id="hqBarGradient" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#047857" stopOpacity={0.95} />
+                        <stop offset="100%" stopColor="#10b981" stopOpacity={0.75} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                    <XAxis
+                      dataKey="shortLabel"
+                      interval={isHourly ? 0 : 'preserveEnd'}
+                      tick={{ fill: '#64748b', fontSize: isHourly ? 10 : 11 }}
+                      axisLine={{ stroke: '#e2e8f0' }}
+                      tickLine={false}
+                      dy={8}
+                    />
+                    <YAxis
+                      tickFormatter={formatCompactVnd}
+                      tick={{ fill: '#64748b', fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={58}
+                    />
+                    <Tooltip
+                      content={<RevenueTooltip />}
+                      cursor={{ fill: 'rgba(15, 23, 42, 0.04)' }}
+                    />
+                    <Bar
+                      dataKey="revenue"
+                      fill="url(#hqBarGradient)"
+                      radius={[8, 8, 0, 0]}
+                      maxBarSize={isHourly ? 26 : 42}
+                    />
+                  </BarChart>
+                )}
+              </ResponsiveContainer>
+            </div>
           </div>
         )}
       </section>
@@ -942,7 +954,7 @@ export default function AdminReportsPage() {
               <tr key={row.period}>
                 <td className="py-1 px-2 font-mono">
                   {isHourly
-                    ? `${row.period} – ${row.period.slice(0, 2)}:59`
+                    ? formatHourSlotRange(row.period)
                     : `${getFullWeekdayVn(row.period)}, ${formatYmdToDmy(row.period)}`}
                 </td>
                 <td className="py-1 px-2 text-right tabular-nums">{row.orderCount}</td>

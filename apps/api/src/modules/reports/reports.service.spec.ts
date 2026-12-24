@@ -67,7 +67,7 @@ describe('ReportsService – Cửa sổ báo cáo Ngày (1 ngày) & Tuần (đú
     expect(win.fromStr).toBe('2026-12-24');
     expect(win.toStr).toBe('2026-12-24');
     expect(win.dayKeys).toEqual(['2026-12-24']);
-    expect(win.label).toBe('Ngày 24/12/2026');
+    expect(win.label).toBe('Ngày 24/12/2026 (00:00 – 24:00)');
     expect(win.fileSuffix).toBe('ngay-2026-12-24');
     expect(win.startDate.toISOString()).toBe('2026-12-23T17:00:00.000Z');
     expect(win.endDate.toISOString()).toBe('2026-12-24T16:59:59.999Z');
@@ -165,8 +165,10 @@ describe('ReportsService – Cửa sổ báo cáo Ngày (1 ngày) & Tuần (đú
     expect(dayExcel.filename).toBe('Bao-cao-doanh-thu-ngay-2026-12-24.xlsx');
     const daySheet = dayExcel.workbook.getWorksheet('Chi tiết theo giờ');
     expect(daySheet).toBeDefined();
-    // 1 header + 24 khung giờ + 1 dòng TỔNG CỘNG = 26 dòng
+    // 1 header + 24 khung giờ (00:00 – 24:00) + 1 dòng TỔNG CỘNG = 26 dòng
     expect(daySheet?.rowCount).toBe(26);
+    expect(daySheet?.getRow(2).getCell(1).value).toBe('00:00 – 01:00');
+    expect(daySheet?.getRow(25).getCell(1).value).toBe('23:00 – 24:00');
 
     // 2. Test xuất Excel theo tuần (đúng 7 ngày Thứ 2 -> Chủ nhật)
     orderRepoMock.createQueryBuilder
